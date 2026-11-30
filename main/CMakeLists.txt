@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.c" "counter.c"
+idf_component_register(SRCS "main.c" "liquid.c" "spike.c"
     INCLUDE_DIRS "."
     REQUIRES yaykit_board lvgl__lvgl yaykit_app yaykit_key yaykit_link yaykit_ui yaykit_voicecode
     PRIV_REQUIRES nvs_flash console esp_timer)
