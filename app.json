@@ -3,8 +3,8 @@
   "kind": "extension",
   "version": "0.1.0",
   "name": {
-    "zh": "mystic-ball",
-    "en": "mystic-ball"
+    "zh": "答案球",
+    "en": "Mystic Ball"
   },
   "boards": [
     "tikpal-r1"
@@ -15,36 +15,56 @@
   "capabilities": {},
   "launch": {
     "summary": {
-      "zh": "计数器样板：点屏幕加一，按住侧键清零。",
-      "en": "Counter template: tap the screen to count, hold the side button to reset."
+      "zh": "答案球：心里想个问题，摇一摇，球里的液体慢慢澄清，一个三角缓缓浮上来，上面写着答案。也可以点一下屏幕，或者扣下再翻过来。答案是随机的，图个好玩。",
+      "en": "Mystic Ball: think of a question and give it a shake. The liquid settles and a triangle slowly floats up with your answer. You can also tap the screen, or turn it face down and back. Answers are random, just for fun."
     },
     "examples": {
       "zh": [
-        "打开计数器",
-        "帮我数数"
+        "打开答案球",
+        "问问答案球",
+        "摇一下答案球",
+        "帮我做个决定",
+        "我拿不定主意",
+        "给我个是或否",
+        "今晚要不要吃火锅，问问答案球"
       ],
       "en": [
-        "Open the counter",
-        "Count for me"
+        "Open Mystic Ball",
+        "Ask the mystic ball",
+        "Shake the mystic ball",
+        "Decide for me",
+        "I can't make up my mind",
+        "Give me a yes or no"
       ]
     }
   },
   "aliases": {
     "zh": [
-      "计数器"
+      "摇一摇答案",
+      "是或否",
+      "帮我做决定"
     ],
     "en": [
-      "Counter"
+      "Yes or no",
+      "Decide for me"
     ]
   },
   "scenes": [
-    "tools"
+    "party",
+    "relax"
   ],
   "audience": "all",
   "pricing": {
     "kind": "free"
   },
   "voiceCode": {
-    "number": 65280
+    "number": 271
+  },
+  "permissions": {
+    "device": [
+      "speaker",
+      "motion",
+      "vibration"
+    ]
   }
 }

@@ -1,0 +1,1221 @@
+<title>答案球原型</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+/* 布局：左边是 1:1 的圆屏和揭晓时间线，右边是调参面板；窄屏上下叠。颜色全部取自 Tikpal Voice 设计规范 */
+:root{
+  color-scheme: dark;
+  --bg:#0E1210; --surface:#171C19; --line:#283029; --raise:#30372F; --edge:#3A423A;
+  --ink:#FAF7EF; --ink2:#A5AA9E; --ink3:#737A70;
+  --sage:#9FB38C; --coral-text:#EE9A80; --cream:#F3E6C8; --on-light:#171C19;
+  --font:"Noto Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.55;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-block:22px 44px}
+.app{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:24px 36px;align-items:start}
+@media (max-width:900px){.app{grid-template-columns:minmax(0,1fr)}}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+h1{font-size:26px;font-weight:500;margin:0;letter-spacing:.04em}
+.en{color:var(--ink2);font-size:15px;letter-spacing:.02em}
+.tag{flex-basis:100%;color:var(--ink2);margin:2px 0 0}
+.meta{flex-basis:100%;color:var(--ink3);font-size:12px;margin:0}
+
+.stage{display:flex;flex-direction:column;align-items:center;gap:16px;min-width:0}
+.rig{position:relative;width:min(566px,100%);aspect-ratio:1;display:grid;place-items:center}
+.bezel{width:88%;aspect-ratio:1;border-radius:50%;padding:3.2%;box-sizing:border-box;will-change:transform;
+  background:radial-gradient(circle at 34% 28%, #272d29 0%, #141816 52%, #090b0a 100%);
+  box-shadow:0 34px 70px -24px rgba(0,0,0,.75), inset 0 1px 0 rgba(250,247,239,.05)}
+.screen{position:relative;width:100%;height:100%;border-radius:50%;overflow:hidden;background:#000}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.facedown{position:absolute;inset:0;display:grid;place-items:center;color:var(--ink3);font-size:15px;pointer-events:none;letter-spacing:.1em}
+.holder{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink2);font-size:12px;pointer-events:none;white-space:nowrap}
+.holder i{width:10px;height:10px;border-radius:50%;background:var(--cream);box-shadow:0 0 0 4px rgba(243,230,200,.12)}
+
+.timeline{width:min(566px,100%);display:grid;gap:10px}
+.phases{display:flex;gap:6px;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.phases li{flex:1 1 0;min-width:44px;text-align:center;font-size:13px;color:var(--ink3);padding:6px 4px;border-radius:8px;background:var(--surface);border:1px solid var(--line);transition:background .15s,color .15s}
+@media (max-width:480px){.phases{gap:4px}.phases li{min-width:0;font-size:12px;padding:5px 0}}
+.phases li.done{color:var(--ink2)}
+.phases li.on{color:var(--on-light);background:var(--sage);border-color:var(--sage)}
+.bar{height:3px;background:var(--line);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--sage)}
+.status{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--ink2);min-height:26px}
+.num{font-variant-numeric:tabular-nums;color:var(--ink3)}
+.haptic{margin-left:auto;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink3);transition:background .2s,color .2s,border-color .2s}
+.haptic.on{color:var(--on-light);background:var(--cream);border-color:var(--cream)}
+.howto{margin:0;color:var(--ink3);font-size:13px;text-align:center;max-width:46em}
+
+.panel{display:grid;gap:14px;min-width:0}
+.group{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:10px;min-width:0}
+.group h2{font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:.14em;margin:0}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:13px;color:var(--ink);background:var(--raise);border:1px solid var(--edge);border-radius:10px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--ink3)}
+button.primary{background:var(--sage);border-color:var(--sage);color:var(--on-light);font-weight:500}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--sage);outline-offset:2px}
+.row{display:grid;grid-template-columns:7.2em minmax(0,1fr) 4.4em;align-items:center;gap:10px;font-size:13px;color:var(--ink2)}
+.row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--sage);margin:0}
+.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.seg .lbl{font-size:13px;color:var(--ink2);margin-right:4px;min-width:4.4em}
+.seg label{position:relative;display:inline-flex}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg label span{padding:5px 12px;border-radius:999px;border:1px solid var(--edge);font-size:13px;color:var(--ink2)}
+.seg input:checked + span{background:var(--ink);color:var(--on-light);border-color:var(--ink)}
+.seg input:focus-visible + span{outline:2px solid var(--sage);outline-offset:2px}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
+.check input{accent-color:var(--sage);margin:0}
+.field{display:flex;gap:8px;min-width:0}
+input[type=text],select{font:inherit;font-size:13px;background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:10px;padding:7px 10px;min-width:0}
+input[type=text]{flex:1}
+select{width:100%}
+.total{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.fit{list-style:none;margin:0;padding:0;max-height:264px;overflow:auto;border-top:1px solid var(--line)}
+.fit button{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;gap:8px;padding:7px 4px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer;color:var(--ink)}
+.fit button:hover{background:#1d231f}
+.fit button:focus-visible{outline:2px solid var(--sage);outline-offset:-2px}
+.fit .tone{color:var(--ink3)}
+.fit .res{color:var(--ink3);font-variant-numeric:tabular-nums}
+.fit .bad{color:var(--coral-text)}
+.fitsum{font-size:12px;color:var(--ink3)}
+pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--ink2);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow:auto;max-height:230px}
+.note{font-size:12px;color:var(--ink3);margin:0;line-height:1.65}
+</style>
+
+<main class="app">
+  <header>
+    <h1>答案球</h1><span class="en">Mystic Ball</span>
+    <p class="tag">心里想个问题，摇一摇，答案自然浮现。</p>
+    <p class="meta">手感原型 · 466×466 圆屏 1:1 · 颜色只取设计规范里的主题色（不用蓝） · 声音全是合成的</p>
+  </header>
+
+  <section class="stage" aria-label="圆屏">
+    <div class="rig" id="rig">
+      <div class="bezel" id="bezel">
+        <div class="screen">
+          <canvas id="screen" width="466" height="466" aria-label="答案球的圆屏：按住来回甩是摇，轻点是轻晃"></canvas>
+          <div class="facedown" id="facedown" hidden>扣着放</div>
+        </div>
+      </div>
+      <div class="holder" id="holder" hidden><i></i><span>拿的人</span></div>
+    </div>
+    <div class="timeline">
+      <ol class="phases" id="phases">
+        <li data-p="stir">摇</li><li data-p="quiet">静</li><li data-p="shadow">暗影</li><li data-p="ascend">上浮</li><li data-p="focus">显字</li><li data-p="contact">贴住</li><li data-p="shown">答案</li>
+      </ol>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="status"><span id="statusText">答案</span><span class="num" id="clock"></span><span class="haptic" id="haptic">振一下</span></div>
+    </div>
+    <p class="howto">在圆屏上按住来回甩就是摇，停手后答案慢慢浮上来；轻点一下是轻晃。第一次点会打开声音。</p>
+  </section>
+
+  <aside class="panel">
+    <div class="group">
+      <h2>操作</h2>
+      <div class="btns">
+        <button class="primary" id="btnShake" type="button">摇一摇</button>
+        <button id="btnTap" type="button">轻点一下</button>
+        <button id="btnFace" type="button">扣下</button>
+        <button id="btnKey" type="button">侧键短按</button>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="拿法">
+        <span class="lbl">拿法</span>
+        <label><input type="radio" name="orient" value="upright" data-key="orient"><span>竖着拿</span></label>
+        <label><input type="radio" name="orient" value="flat" data-key="orient"><span>平放</span></label>
+      </div>
+      <label class="row" id="holderRow"><span>拿的人在</span><input type="range" id="holderIn" data-key="holder" min="0" max="345" step="15"><output data-out="holder"></output></label>
+      <div class="field">
+        <input type="text" id="question" value="今晚要不要吃火锅" aria-label="带着的问题">
+        <button id="btnAsk" type="button">带问题打开</button>
+      </div>
+      <label class="check"><input type="checkbox" data-key="autoReveal" id="autoReveal">带问题打开时，不用摇直接出答案</label>
+      <div class="btns"><button id="btnRelaunch" type="button">重新打开</button></div>
+    </div>
+
+    <div class="group">
+      <h2>液体</h2>
+      <div class="seg" role="radiogroup" aria-label="液体颜色">
+        <span class="lbl">颜色</span>
+        <label><input type="radio" name="palette" value="ink" data-key="palette"><span>深墨绿</span></label>
+        <label><input type="radio" name="palette" value="black" data-key="palette"><span>纯黑</span></label>
+        <label><input type="radio" name="palette" value="tea" data-key="palette"><span>深茶</span></label>
+      </div>
+      <label class="row"><span>晃荡一来回</span><input type="range" id="period" data-key="period" min="0.4" max="1.6" step="0.05"><output data-out="period"></output></label>
+      <label class="row"><span>稠度</span><input type="range" id="damping" data-key="damping" min="0.1" max="1" step="0.05"><output data-out="damping"></output></label>
+      <label class="row"><span>里面跟着晃</span><input type="range" id="couple" data-key="couple" min="0.1" max="0.8" step="0.05"><output data-out="couple"></output></label>
+      <label class="row"><span>摇起来多浑</span><input type="range" id="murkMax" data-key="murkMax" min="0.1" max="1" step="0.05"><output data-out="murkMax"></output></label>
+      <label class="row"><span>澄清要多久</span><input type="range" id="clearTime" data-key="clearTime" min="0.4" max="4" step="0.1"><output data-out="clearTime"></output></label>
+      <label class="row"><span>颗粒</span><input type="range" id="particles" data-key="particles" min="0" max="40" step="1"><output data-out="particles"></output></label>
+      <label class="check"><input type="checkbox" data-key="bubbles" id="bubbles">气泡（竖着往上漂，平放朝人浮上来破掉）</label>
+    </div>
+
+    <div class="group">
+      <h2>浮出</h2>
+      <label class="row"><span>静 · 最短</span><input type="range" id="quietMin" data-key="quietMin" min="0.3" max="3" step="0.1"><output data-out="quietMin"></output></label>
+      <label class="row"><span>静 · 最长</span><input type="range" id="quietMax" data-key="quietMax" min="0.3" max="3" step="0.1"><output data-out="quietMax"></output></label>
+      <label class="row"><span>暗影</span><input type="range" id="tShadow" data-key="tShadow" min="0.3" max="3" step="0.1"><output data-out="tShadow"></output></label>
+      <label class="row"><span>上浮、转正</span><input type="range" id="tAscend" data-key="tAscend" min="0.3" max="3" step="0.1"><output data-out="tAscend"></output></label>
+      <label class="row"><span>显字</span><input type="range" id="tFocus" data-key="tFocus" min="0.2" max="2.5" step="0.1"><output data-out="tFocus"></output></label>
+      <div class="total" id="total"></div>
+    </div>
+
+    <div class="group">
+      <h2>声音</h2>
+      <label class="check"><input type="checkbox" data-key="sound" id="sound">开声音</label>
+      <label class="row"><span>音量</span><input type="range" id="volume" data-key="volume" min="0" max="1" step="0.05"><output data-out="volume"></output></label>
+      <label class="check"><input type="checkbox" data-key="speakerSim" id="speakerSim">模拟小喇叭（滤掉 220 Hz 以下）</label>
+    </div>
+
+    <div class="group">
+      <h2>答案和排版</h2>
+      <div class="seg" role="radiogroup" aria-label="语言">
+        <span class="lbl">语言</span>
+        <label><input type="radio" name="lang" value="zh" data-key="lang"><span>中文</span></label>
+        <label><input type="radio" name="lang" value="en" data-key="lang"><span>English</span></label>
+      </div>
+      <select id="answerSel" data-key="fixed" aria-label="下一次出哪一句"></select>
+      <label class="check"><input type="checkbox" data-key="guides" id="guides">画出安全圆（r 200）和核心区（r 140）</label>
+      <div class="fitsum" id="fitSum"></div>
+      <ul class="fit" id="fitList"></ul>
+    </div>
+
+    <div class="group">
+      <h2>参数</h2>
+      <pre id="exportPre"></pre>
+      <div class="btns"><button id="btnCopy" type="button">复制参数</button><button id="btnReset" type="button">恢复默认</button></div>
+      <p class="note">画法照真机的做法来：液体半分辨率、查颜色表上色；暗影和上浮画不带字的矢量三角，显字时换成预先算好的三档模糊图交叉淡入，每帧不转图。帧数要上真机量。</p>
+    </div>
+  </aside>
+</main>
+
+<script>
+(function () {
+'use strict';
+
+// ---------- 常量和主题色 ----------
+const W = 466, CX = 233, CY = 233, RWIN = 206, RC = 170, CORNER = 18, SPR = 420, TAU = Math.PI * 2;
+const G_PX = 25000; // 原型里 1 g 对应的像素加速度：拖动的幅度比真机小，按约 4 倍放大
+const FONT = '"Noto Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif';
+const TH = { paper:[23,28,25], ink:[250,247,239], ink2:[165,170,158], ink3:[115,122,112], panel:[48,55,47], sage:[159,179,140], cream:[243,230,200], coral:[223,121,93] };
+const K = [0,0,0];
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const rgb = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a === undefined ? 1 : a})`;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+const E_ = {
+  inOut: t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2,
+  out: t => 1 - Math.pow(1 - t, 3),
+  in: t => t * t,
+  outBack: t => { const s = 1.5; return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2); }
+};
+const $ = id => document.getElementById(id);
+
+const PALETTES = {
+  ink:   { stops: [[0, K], [0.35, mix(K, TH.sage, .10)], [0.7, mix(TH.paper, TH.sage, .18)], [1, mix(TH.panel, TH.sage, .45)]], face: mix(TH.panel, TH.sage, .22) },
+  black: { stops: [[0, K], [0.5, TH.paper], [0.85, TH.panel], [1, mix(TH.panel, TH.ink3, .5)]], face: mix(TH.panel, TH.ink3, .25) },
+  tea:   { stops: [[0, K], [0.35, mix(K, TH.coral, .10)], [0.7, mix(TH.paper, TH.coral, .22)], [1, mix(TH.panel, TH.coral, .40)]], face: mix(TH.panel, TH.coral, .26) }
+};
+
+// 自己写的 20 句：是 10、说不准 5、否 5
+const ANSWERS = [
+  { tone: 'yes', zh: '去吧', en: 'Go on' },
+  { tone: 'yes', zh: '当然', en: 'Of course' },
+  { tone: 'yes', zh: '放心去做', en: 'Go ahead, fearlessly' },
+  { tone: 'yes', zh: '星星点头了', en: 'The stars nod' },
+  { tone: 'yes', zh: '时机正好', en: 'The timing is right' },
+  { tone: 'yes', zh: '十有八九', en: 'Nine times in ten' },
+  { tone: 'yes', zh: '心想事成', en: 'It will come true' },
+  { tone: 'yes', zh: '值得一试', en: 'Worth a try' },
+  { tone: 'yes', zh: '风在你这边', en: 'The wind is with you' },
+  { tone: 'yes', zh: '就是现在', en: 'Now is the time' },
+  { tone: 'maybe', zh: '雾还没散', en: 'The mist hasn’t cleared' },
+  { tone: 'maybe', zh: '再问一次', en: 'Ask once more' },
+  { tone: 'maybe', zh: '明天再看', en: 'Look again tomorrow' },
+  { tone: 'maybe', zh: '你心里有数', en: 'You already know' },
+  { tone: 'maybe', zh: '先静一静', en: 'Be still a moment' },
+  { tone: 'no', zh: '再等等', en: 'Wait a little' },
+  { tone: 'no', zh: '别急着答应', en: 'Don’t say yes yet' },
+  { tone: 'no', zh: '换条路走', en: 'Try another path' },
+  { tone: 'no', zh: '星星摇头了', en: 'The stars shake their heads' },
+  { tone: 'no', zh: '先放一放', en: 'Let it rest' }
+];
+const TONE = { yes: '是', maybe: '说不准', no: '否' };
+
+// ---------- 参数 ----------
+const KEY = 'mysticball.proto.v1';
+const DEFAULTS = { palette: 'ink', period: 0.8, damping: 0.35, couple: 0.35, murkMax: 0.6, clearTime: 1.6, particles: 24, bubbles: true,
+  quietMin: 0.8, quietMax: 1.4, tShadow: 1.0, tAscend: 1.2, tFocus: 0.8, sound: true, volume: 0.7, speakerSim: true,
+  lang: 'zh', orient: 'upright', holder: 180, autoReveal: true, guides: false, fixed: -1 };
+const TUNING = ['palette', 'period', 'damping', 'couple', 'murkMax', 'clearTime', 'particles', 'bubbles', 'quietMin', 'quietMax', 'tShadow', 'tAscend', 'tFocus'];
+const CONTACT = 0.24;
+let P = Object.assign({}, DEFAULTS);
+try {
+  const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (s && typeof s === 'object') for (const k in DEFAULTS) if (k in s && typeof s[k] === typeof DEFAULTS[k]) P[k] = s[k];
+} catch (e) { /* 没有存的就用默认 */ }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了也照常 */ } }
+
+// ---------- 画布 ----------
+const canvas = $('screen');
+const ctx = canvas.getContext('2d');
+const mk = n => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
+
+// 颜色表
+const LUT = new Uint32Array(256);
+let LIQ_MID = [20, 24, 20];
+function colorAt(t) {
+  const st = PALETTES[P.palette].stops;
+  let k = 0;
+  while (k < st.length - 2 && t > st[k + 1][0]) k++;
+  const u = clamp((t - st[k][0]) / (st[k + 1][0] - st[k][0]), 0, 1);
+  return mix(st[k][1], st[k + 1][1], u);
+}
+function buildLUT() {
+  for (let i = 0; i < 256; i++) {
+    const c = colorAt(i / 255);
+    LUT[i] = (255 << 24) | ((c[2] | 0) << 16) | ((c[1] | 0) << 8) | (c[0] | 0);
+  }
+  LIQ_MID = colorAt(0.34);
+}
+
+// 可平铺的噪声纹理，128×128
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const NS = 128;
+const NOISE = (function () {
+  const r = mulberry32(11), out = new Float32Array(NS * NS);
+  for (const [g, amp] of [[4, .5], [8, .27], [16, .15], [32, .08]]) {
+    const lat = new Float32Array(g * g);
+    for (let i = 0; i < g * g; i++) lat[i] = r();
+    const cell = NS / g;
+    for (let y = 0; y < NS; y++) {
+      const gy = y / cell, y0 = Math.floor(gy), fy = gy - y0, sy = fy * fy * (3 - 2 * fy), ya = (y0 % g) * g, yb = ((y0 + 1) % g) * g;
+      for (let x = 0; x < NS; x++) {
+        const gx = x / cell, x0 = Math.floor(gx), fx = gx - x0, sx = fx * fx * (3 - 2 * fx), xa = x0 % g, xb = (x0 + 1) % g;
+        out[y * NS + x] += amp * lerp(lerp(lat[ya + xa], lat[ya + xb], sx), lerp(lat[yb + xa], lat[yb + xb], sx), sy);
+      }
+    }
+  }
+  let mn = Infinity, mx = -Infinity;
+  for (const v of out) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  for (let i = 0; i < out.length; i++) out[i] = (out[i] - mn) / (mx - mn);
+  return out;
+})();
+function samp(u, v) {
+  const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
+  const xa = x0 & 127, xb = (x0 + 1) & 127, ya = (y0 & 127) << 7, yb = ((y0 + 1) & 127) << 7;
+  const a = NOISE[ya + xa], b = NOISE[ya + xb], c = NOISE[yb + xa], d = NOISE[yb + xb];
+  return a + (b - a) * fx + (c - a + (a - b + d - c) * fx) * fy;
+}
+
+// 液体：半分辨率，每个像素两次查纹理再查颜色表
+const LW = 233, LR = RWIN / 2;
+const lq = mk(LW), lqx = lq.getContext('2d');
+const lqImg = lqx.createImageData(LW, LW), lq32 = new Uint32Array(lqImg.data.buffer);
+const LIQ = (function () {
+  const pi = [], px = [], py = [], pb = [];
+  for (let y = 0; y < LW; y++) for (let x = 0; x < LW; x++) {
+    const dx = x + .5 - LW / 2, dy = y + .5 - LW / 2, r = Math.hypot(dx, dy);
+    if (r > LR + 1.5) continue;
+    const rn = Math.min(1, r / LR);
+    pi.push(y * LW + x); px.push(dx * 2); py.push(dy * 2);
+    pb.push(0.12 + 0.42 * Math.pow(1 - rn * rn, 0.9) - 0.05 * (dy / LR)); // 中间透光，边上暗，上面略亮
+  }
+  return { n: pi.length, i: Int32Array.from(pi), x: Float32Array.from(px), y: Float32Array.from(py), b: Float32Array.from(pb) };
+})();
+
+const L = { dx: 0, dy: 0, vx: 0, vy: 0, murk: 0.06 };
+const F1 = { x: 0, y: 0 }, F2 = { x: 37, y: 91 };
+const G = { x: 0, y: 0, amount: 0, pulse: 0 };
+
+function renderLiquid() {
+  const amp = 0.06 + L.murk * P.murkMax;
+  const s1 = 1 / 3.4, s2 = 1 / 1.7, ca = Math.cos(.65), sa = Math.sin(.65);
+  const dx1 = L.dx, dy1 = L.dy, dx2 = L.dx * 1.4, dy2 = L.dy * 1.4;
+  const gA = G.amount, gx = G.x, gy = G.y, gInv = 1 / (175 * 175);
+  const { n, i: idx, x: X, y: Y, b: B } = LIQ;
+  for (let k = 0; k < n; k++) {
+    const x = X[k], y = Y[k];
+    const n1 = samp((x - dx1 + F1.x) * s1, (y - dy1 + F1.y) * s1);
+    const xr = x - dx2, yr = y - dy2;
+    const n2 = samp((xr * ca - yr * sa + F2.x) * s2, (xr * sa + yr * ca + F2.y) * s2);
+    let v = B[k] + amp * ((n1 * .62 + n2 * .38) - .5) * 1.6;
+    if (gA > 0) { const ex = x - gx, ey = y - gy, g = 1 - (ex * ex + ey * ey) * gInv; if (g > 0) v += gA * g * g; }
+    lq32[idx[k]] = LUT[v <= 0 ? 0 : v >= 1 ? 255 : (v * 255) | 0];
+  }
+  lqx.putImageData(lqImg, 0, 0);
+}
+
+// 玻璃：外圈、内阴影、高光，预先画好，一直不动
+const glass = (function () {
+  const c = mk(W), g = c.getContext('2d');
+  g.beginPath(); g.arc(CX, CY, W / 2, 0, TAU); g.arc(CX, CY, RWIN, 0, TAU, true);
+  const rg = g.createRadialGradient(CX, CY, RWIN, CX, CY, W / 2);
+  rg.addColorStop(0, rgb(mix(TH.paper, TH.ink3, .22))); rg.addColorStop(.22, rgb(TH.paper)); rg.addColorStop(1, rgb(mix(TH.paper, K, .6)));
+  g.fillStyle = rg; g.fill();
+  const lg = g.createLinearGradient(0, 0, W, W);
+  lg.addColorStop(0, rgb(TH.cream, .07)); lg.addColorStop(.55, rgb(TH.cream, 0)); lg.addColorStop(1, 'rgba(0,0,0,.3)');
+  g.fillStyle = lg; g.fill();
+  g.beginPath(); g.arc(CX, CY, RWIN, 0, TAU); g.lineWidth = 1.2; g.strokeStyle = rgb(TH.ink3, .5); g.stroke();
+  const ig = g.createRadialGradient(CX, CY, RWIN - 34, CX, CY, RWIN);
+  ig.addColorStop(0, 'rgba(0,0,0,0)'); ig.addColorStop(1, 'rgba(0,0,0,.62)');
+  g.beginPath(); g.arc(CX, CY, RWIN, 0, TAU); g.fillStyle = ig; g.fill();
+  g.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    g.beginPath(); g.arc(CX, CY, 184, -158 * Math.PI / 180, -114 * Math.PI / 180);
+    g.lineWidth = 16 - i * 2.6; g.strokeStyle = rgb(TH.cream, .016 + i * .011); g.stroke();
+  }
+  const sx = CX + 172 * Math.cos(-129 * Math.PI / 180), sy = CY + 172 * Math.sin(-129 * Math.PI / 180);
+  const sg = g.createRadialGradient(sx, sy, 0, sx, sy, 11);
+  sg.addColorStop(0, rgb(TH.cream, .26)); sg.addColorStop(1, rgb(TH.cream, 0));
+  g.fillStyle = sg; g.fillRect(sx - 12, sy - 12, 24, 24);
+  g.beginPath(); g.arc(CX, CY, 192, 18 * Math.PI / 180, 60 * Math.PI / 180); g.lineWidth = 3; g.strokeStyle = rgb(TH.cream, .045); g.stroke();
+  return c;
+})();
+
+// 软的光点（近处的颗粒失焦）
+const dot = (function () {
+  const c = mk(32), g = c.getContext('2d'), rg = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  rg.addColorStop(0, rgb(TH.cream, 1)); rg.addColorStop(.45, rgb(TH.cream, .35)); rg.addColorStop(1, rgb(TH.cream, 0));
+  g.fillStyle = rg; g.fillRect(0, 0, 32, 32);
+  return c;
+})();
+
+// ---------- 颗粒、气泡 ----------
+let parts = [];
+function newParticle(fade) {
+  const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (RWIN - 16);
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r, z: Math.random(), vx: 0, vy: 0, fade: fade };
+}
+function initParticles() { parts = []; for (let i = 0; i < P.particles; i++) parts.push(newParticle(1)); }
+
+let bubbles = [], pops = [], bubbleAcc = 0, idleBubble = rand(5, 9);
+function spawnBubble(x, y, r) {
+  if (!P.bubbles || bubbles.length > 14) return;
+  bubbles.push({ x: x, y: y, r: r || rand(2, 4.6), z: 1, t: 0, w: rand(0, TAU), sp: rand(.32, .6) });
+}
+function spawnBubbleAnywhere() {
+  const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (RWIN - 30);
+  let x = Math.cos(a) * r, y = Math.sin(a) * r;
+  if (P.orient === 'upright') y = Math.abs(y) * .9 + 20;
+  spawnBubble(x, y);
+}
+
+// ---------- 三角 ----------
+function triPath(g, cx, cy, rc, ang, corner) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const pts = [[0, rc], [-rc * .8660254, -rc / 2], [rc * .8660254, -rc / 2]].map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
+  g.beginPath();
+  g.moveTo((pts[2][0] + pts[0][0]) / 2, (pts[2][1] + pts[0][1]) / 2);
+  g.arcTo(pts[0][0], pts[0][1], pts[1][0], pts[1][1], corner);
+  g.arcTo(pts[1][0], pts[1][1], pts[2][0], pts[2][1], corner);
+  g.arcTo(pts[2][0], pts[2][1], pts[0][0], pts[0][1], corner);
+  g.closePath();
+  return pts;
+}
+
+function* splits(k, n) {
+  if (n === 1) { yield []; return; }
+  function* rec(start, left) {
+    if (left === 0) { yield []; return; }
+    for (let i = start; i <= k - left; i++) for (const rest of rec(i + 1, left - 1)) yield [i].concat(rest);
+  }
+  yield* rec(1, n - 1);
+}
+// 在尖朝下的三角里排字：先试 24 号，放不下 22、20；每档先试少的行数
+function layoutAnswer(text, lang, g) {
+  const pad = 15, padTop = 13, c30 = .8660254;
+  const hw = y => c30 * RC * (RC - y) / (1.5 * RC) - pad / c30;
+  const toks = lang === 'zh' ? Array.from(text) : text.split(/\s+/);
+  const join = lang === 'zh' ? '' : ' ';
+  let fallback = null;
+  for (const size of [24, 22, 20]) {
+    g.font = `${size}px ${FONT}`;
+    const lh = Math.round(size * 1.36);
+    const maxN = Math.min(3, toks.length);
+    for (let n = 1; n <= maxN; n++) {
+      const h = n * lh, yc = Math.max(-RC * .16, -RC / 2 + padTop + h / 2), y0 = yc - h / 2 + lh / 2;
+      let best = null;
+      for (const br of splits(toks.length, n)) {
+        const cut = [0].concat(br, [toks.length]);
+        const lines = []; let minSlack = Infinity;
+        for (let i = 0; i < n; i++) {
+          const ln = toks.slice(cut[i], cut[i + 1]).join(join);
+          lines.push(ln);
+          const slack = 2 * hw(y0 + i * lh + size * .55) - g.measureText(ln).width;
+          if (slack < minSlack) minSlack = slack;
+        }
+        if (!best || minSlack > best.minSlack) best = { lines: lines, minSlack: minSlack };
+      }
+      if (best && best.minSlack >= 6) return { size: size, lh: lh, y0: y0, lines: best.lines, fit: true };
+      if (size === 20 && n === maxN && best) fallback = { size: size, lh: lh, y0: y0, lines: best.lines, fit: false };
+    }
+  }
+  return fallback;
+}
+
+// 模糊：预乘透明度，三遍方框模糊近似高斯
+function boxH(src, dst, w, h, r) {
+  const inv = 1 / (2 * r + 1);
+  for (let y = 0; y < h; y++) {
+    const row = y * w; let acc = 0;
+    for (let x = -r; x <= r; x++) acc += src[row + clamp(x, 0, w - 1)];
+    for (let x = 0; x < w; x++) {
+      dst[row + x] = acc * inv;
+      acc += src[row + Math.min(x + r + 1, w - 1)] - src[row + Math.max(x - r, 0)];
+    }
+  }
+}
+function boxV(src, dst, w, h, r) {
+  const inv = 1 / (2 * r + 1);
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += src[clamp(y, 0, h - 1) * w + x];
+    for (let y = 0; y < h; y++) {
+      dst[y * w + x] = acc * inv;
+      acc += src[Math.min(y + r + 1, h - 1) * w + x] - src[Math.max(y - r, 0) * w + x];
+    }
+  }
+}
+function blurCanvas(src, radius) {
+  const w = src.width, h = src.height, n = w * h;
+  const id = src.getContext('2d').getImageData(0, 0, w, h), d = id.data;
+  const ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)], tmp = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const a = d[i * 4 + 3] / 255; ch[3][i] = a; ch[0][i] = d[i * 4] * a; ch[1][i] = d[i * 4 + 1] * a; ch[2][i] = d[i * 4 + 2] * a; }
+  const r = Math.max(1, Math.round(radius));
+  for (let p = 0; p < 3; p++) for (let c = 0; c < 4; c++) { boxH(ch[c], tmp, w, h, r); boxV(tmp, ch[c], w, h, r); }
+  for (let i = 0; i < n; i++) {
+    const a = ch[3][i];
+    d[i * 4 + 3] = a * 255;
+    if (a > .002) { d[i * 4] = ch[0][i] / a; d[i * 4 + 1] = ch[1][i] / a; d[i * 4 + 2] = ch[2][i] / a; }
+  }
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  out.getContext('2d').putImageData(id, 0, 0);
+  return out;
+}
+
+let sprites = null;
+function buildSprite(ans, angRad) {
+  const c = mk(SPR), g = c.getContext('2d'), pal = PALETTES[P.palette];
+  g.translate(SPR / 2, SPR / 2); g.rotate(angRad);
+  triPath(g, 0, 0, RC, 0, CORNER);
+  const grd = g.createLinearGradient(0, -RC / 2, 0, RC);
+  grd.addColorStop(0, rgb(mix(pal.face, TH.cream, .14))); grd.addColorStop(.5, rgb(pal.face)); grd.addColorStop(1, rgb(mix(pal.face, K, .38)));
+  g.fillStyle = grd; g.fill();
+  g.save(); g.clip();
+  const vg = g.createRadialGradient(0, -RC * .12, 24, 0, -RC * .12, RC * 1.05);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.42)');
+  g.fillStyle = vg; g.fillRect(-RC, -RC, RC * 2, RC * 2); g.restore();
+  triPath(g, 0, 0, RC, 0, CORNER);
+  g.lineWidth = 1.5; g.strokeStyle = rgb(TH.cream, .14); g.stroke();
+  g.beginPath(); g.moveTo(-RC * .866 + CORNER * 1.4, -RC / 2 + .8); g.lineTo(RC * .866 - CORNER * 1.4, -RC / 2 + .8);
+  g.strokeStyle = rgb(TH.cream, .32); g.lineWidth = 1.5; g.stroke();
+  const lay = layoutAnswer(ans[P.lang], P.lang, g);
+  g.fillStyle = rgb(TH.ink); g.font = `${lay.size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lay.lines.forEach((ln, i) => g.fillText(ln, 0, lay.y0 + i * lay.lh));
+  sprites = [c, blurCanvas(c, 1.5), blurCanvas(c, 4), blurCanvas(c, 8)];
+}
+
+const T = { mode: 'none', phase: '', t: 0, s: 1, sc: 1, ang: 0, ang0: 0, angF: 0, x: 0, y: 0, p0x: 0, p0y: 0, dvx: 0, dvy: 0,
+  vecA: 0, sprA: 0, blur: 3, bump: 0, follow: .9, sinkDur: 1, from: null };
+const riseTotal = () => P.tShadow + P.tAscend + P.tFocus + CONTACT;
+function angFinal() { return P.orient === 'flat' ? (P.holder - 180) * Math.PI / 180 : 0; }
+
+function startRise() {
+  T.mode = 'rise'; T.t = 0; T.phase = 'shadow';
+  T.angF = angFinal();
+  T.ang0 = T.angF + (Math.random() < .5 ? -1 : 1) * rand(.35, .75);
+  const a = Math.random() * TAU, r = rand(26, 58);
+  T.p0x = Math.cos(a) * r; T.p0y = Math.sin(a) * r;
+  const b = Math.random() * TAU; T.dvx = Math.cos(b) * 9; T.dvy = Math.sin(b) * 9;
+  T.blur = 3; T.sprA = 0; T.vecA = 0; T.bump = 0;
+  setState('rise');
+  shimmerStart(P.tShadow + P.tAscend + P.tFocus);
+}
+function riseCompute() {
+  const d1 = P.tShadow, d2 = P.tAscend, d3 = P.tFocus, t = T.t;
+  let ph;
+  if (t < d1) {
+    ph = 'shadow'; const u = t / d1;
+    T.s = lerp(1, .72, E_.inOut(u)); T.sc = lerp(.66, .76, E_.out(u)); T.vecA = lerp(0, .4, E_.in(u));
+    T.ang = T.ang0 + Math.sin(u * 2.2) * .05;
+    T.x = T.p0x + T.dvx * u; T.y = T.p0y + T.dvy * u; T.sprA = 0; T.blur = 3;
+  } else if (t < d1 + d2) {
+    ph = 'ascend'; const u = (t - d1) / d2, e = E_.inOut(u);
+    T.s = lerp(.72, .2, e); T.sc = lerp(.76, .97, e); T.vecA = lerp(.4, .88, E_.out(u));
+    T.ang = lerp(T.ang0, T.angF, E_.outBack(u));
+    const ex = T.p0x + T.dvx, ey = T.p0y + T.dvy, eo = E_.out(u);
+    T.x = lerp(ex, 0, eo); T.y = lerp(ey, 0, eo); T.sprA = 0; T.blur = 3;
+  } else if (t < d1 + d2 + d3) {
+    ph = 'focus'; const u = (t - d1 - d2) / d3;
+    T.s = lerp(.2, 0, u); T.sc = lerp(.97, 1, E_.out(u)); T.ang = T.angF; T.x = 0; T.y = 0;
+    const cross = clamp(u / .3, 0, 1);
+    T.vecA = .88 * (1 - cross); T.sprA = cross;
+    T.blur = 3 * (1 - E_.inOut(Math.pow(u, 1.25)));
+  } else if (t < d1 + d2 + d3 + CONTACT) {
+    ph = 'contact'; const u = (t - d1 - d2 - d3) / CONTACT;
+    T.s = 0; T.sc = 1; T.vecA = 0; T.sprA = 1; T.blur = 0; T.bump = Math.sin(Math.PI * u) * .025;
+  } else {
+    T.mode = 'shown'; T.phase = 'shown'; T.bump = 0; T.s = 0; T.sc = 1; T.sprA = 1; T.blur = 0; T.vecA = 0;
+    lastTotal = quietDur + riseTotal();
+    setState('shown');
+    return;
+  }
+  if (ph === 'contact' && T.phase !== 'contact') onContact();
+  T.phase = ph;
+  T.follow = lerp(.3, .9, T.s);
+}
+function startSink(dur) {
+  if (T.mode === 'none') return;
+  T.from = { s: T.s, sc: T.sc, sprA: T.sprA, vecA: T.vecA, blur: T.blur, x: T.x, y: T.y };
+  T.mode = 'sink'; T.t = 0; T.sinkDur = dur; T.bump = 0;
+  shimmerStop(true);
+}
+function sinkCompute() {
+  const u = clamp(T.t / T.sinkDur, 0, 1), f = T.from;
+  T.s = lerp(f.s, 1, E_.in(u)); T.sprA = f.sprA * (1 - E_.out(u)); T.vecA = f.vecA * (1 - u);
+  T.blur = lerp(f.blur, 3, E_.out(u)); T.sc = lerp(f.sc, .8, u);
+  T.x = f.x; T.y = f.y + (P.orient === 'upright' ? 34 * E_.in(u) : 0);
+  T.follow = lerp(.3, .9, T.s);
+  if (u >= 1) T.mode = 'none';
+}
+function onContact() {
+  sfxPop(); sfxTone(current ? current.tone : 'yes', .07);
+  hapticFlash();
+  G.pulse = 1;
+  const pts = [[0, RC * .62], [-RC * .54, -RC * .31], [RC * .54, -RC * .31]];
+  const c = Math.cos(T.angF), s = Math.sin(T.angF);
+  for (const [x, y] of pts) spawnBubble(x * c - y * s + rand(-8, 8), x * s + y * c + rand(-8, 8), rand(1.6, 3));
+  const a = Math.random() * TAU; L.vx += Math.cos(a) * 30; L.vy += Math.sin(a) * 30;
+}
+
+// ---------- 状态机 ----------
+let state = 'idle', stateT = 0, quietDur = 1, current = null, lastIdx = -1, asked = true, hintShort = false, stopAt = 0, lastTotal = 0;
+let churnT = 0, churnAcc = 0, dim = 0, hintA = 0, Q = null;
+let hintClock = 0, inviteT = 0, kick2 = 0, inviteHush = 0, fontsReady = false;
+const hintCache = {};
+function hintSprites() {
+  const key = P.lang + (hintShort ? 's' : 'l') + (fontsReady ? 'f' : '');
+  if (hintCache[key]) return hintCache[key];
+  const c = document.createElement('canvas'); c.width = 360; c.height = 120;
+  const g = c.getContext('2d');
+  const lines = hintShort ? [P.lang === 'zh' ? '摇一摇' : 'Give it a shake'] : (P.lang === 'zh' ? ['想个问题', '摇一摇'] : ['Ask a question', 'then shake']);
+  g.font = `24px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = rgb(TH.ink);
+  const lh = 36, y0 = 60 - (lines.length - 1) * lh / 2;
+  lines.forEach((ln, k) => g.fillText(ln, 180, y0 + k * lh));
+  return (hintCache[key] = [c, blurCanvas(c, 2), blurCanvas(c, 5)]);
+}
+function setState(s) { state = s; stateT = 0; }
+function pickAnswer() {
+  let idx = P.fixed;
+  if (!(idx >= 0 && idx < ANSWERS.length)) { do { idx = Math.floor(Math.random() * ANSWERS.length); } while (idx === lastIdx); }
+  lastIdx = idx; current = ANSWERS[idx];
+  buildSprite(current, angFinal());
+}
+function enterQuiet(d) { setState('quiet'); quietDur = d; stopAt = performance.now(); pickAnswer(); asked = true; hintShort = false; }
+function wake() { if (state === 'off' || state === 'dark') setState('idle'); }
+function onShakeStart() {
+  audioInit();
+  if (state === 'off') wake();
+  if (state === 'dark' || state === 'question') return;
+  if (T.mode === 'rise' || T.mode === 'shown') startSink(.35);
+  shimmerStop(true);
+  if (state !== 'stir') setState('stir');
+}
+function onShakeEnd() { if (state === 'stir') enterQuiet(rand(P.quietMin, Math.max(P.quietMin, P.quietMax))); }
+function impulse(v) { const a = Math.random() * TAU; L.vx += Math.cos(a) * v; L.vy += Math.sin(a) * v; L.murk = Math.min(1, L.murk + .12); }
+function onTap() {
+  audioInit();
+  if (state === 'off') { wake(); return; }
+  if (state === 'dark' || state === 'question') return;
+  impulse(170); sfxGlug(.6);
+  if (state === 'idle' || state === 'shown' || state === 'sinking') {
+    if (T.mode !== 'none') startSink(.5);
+    enterQuiet(rand(.9, 1.3));
+  }
+}
+function onKey() {
+  audioInit();
+  if (state === 'off') { wake(); return; }
+  if (state === 'dark') return;
+  if (state === 'idle' || state === 'sinking') { setState('off'); stopAllSound(); return; }
+  if (T.mode !== 'none') startSink(.9);
+  Q = null; churnT = 0;
+  setState('sinking');
+}
+function faceDown() { setState('dark'); T.mode = 'none'; Q = null; churnT = 0; stopAllSound(); }
+function faceUp() { setState('idle'); enterQuiet(.4); }
+function relaunch() { T.mode = 'none'; Q = null; churnT = 0; asked = false; hintShort = false; setState('idle'); shimmerStop(true); }
+function askWithQuestion(text) {
+  audioInit();
+  T.mode = 'none'; churnT = 0; shimmerStop(true);
+  const t = (text || '').trim();
+  if (!t) { relaunch(); return; }
+  Q = { t: 0, lines: wrapQuestion(t) };
+  setState('question');
+}
+function wrapQuestion(text) {
+  const g = mk(4).getContext('2d'); g.font = `22px ${FONT}`;
+  const zh = /[㐀-鿿]/.test(text);
+  const toks = zh ? Array.from(text) : text.split(/\s+/), join = zh ? '' : ' ', maxW = 236, lines = [];
+  let cur = '';
+  for (const tk of toks) {
+    const tryL = cur ? cur + join + tk : tk;
+    if (g.measureText(tryL).width <= maxW) cur = tryL;
+    else { lines.push(cur); cur = tk; if (lines.length === 2) break; }
+  }
+  if (lines.length < 2 && cur) lines.push(cur);
+  else if (lines.length === 2 && cur && lines.join(join).length < text.length) lines[1] = lines[1].replace(/.$/, '…');
+  return lines.slice(0, 2);
+}
+
+// ---------- 机身（拖动、模拟摇）和摇的判定 ----------
+const SH = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, dragging: false, tx: 0, ty: 0, sx: 0, sy: 0, gx: 0, gy: 0, synth: -1, axX: 1, axY: 0 };
+const SYN_T = 1.3;
+const SK = { on: false, peaks: [], lastPeak: 0, dir: null };
+let rms = 0, E = 0, lastLv = [0, 0], lastGlug = 0, lastPip = 0;
+
+function physics(dt) {
+  const n = Math.max(1, Math.ceil(dt / .004)), h = dt / n;
+  const k = Math.pow(TAU / P.period, 2), c = 2 * P.damping * Math.sqrt(k);
+  let axS = 0, ayS = 0;
+  for (let i = 0; i < n; i++) {
+    let tx = 0, ty = 0, w = 14, z = .45;
+    if (SH.dragging) {
+      const f = Math.min(1, h / .03); SH.sx += (SH.tx - SH.sx) * f; SH.sy += (SH.ty - SH.sy) * f;
+      tx = SH.sx; ty = SH.sy; w = 60; z = 1;
+    } else if (SH.synth >= 0) {
+      const u = SH.synth, env = Math.min(1, u / .12) * clamp((SYN_T - u) / .25, 0, 1), ph = TAU * 3.6 * u;
+      const a = 62 * Math.sin(ph) * env, b = 14 * Math.sin(ph * 1.31 + 1) * env;
+      tx = SH.axX * a - SH.axY * b; ty = SH.axY * a + SH.axX * b; w = 60; z = 1;
+      SH.synth += h; if (SH.synth >= SYN_T) SH.synth = -1;
+    }
+    const ax = w * w * (tx - SH.x) - 2 * z * w * SH.vx, ay = w * w * (ty - SH.y) - 2 * z * w * SH.vy;
+    SH.vx += ax * h; SH.vy += ay * h; SH.x += SH.vx * h; SH.y += SH.vy * h;
+    axS += ax; ayS += ay;
+    const lx = -ax * P.couple - k * L.dx - c * L.vx, ly = -ay * P.couple - k * L.dy - c * L.vy;
+    L.vx += lx * h; L.vy += ly * h; L.dx += L.vx * h; L.dy += L.vy * h;
+  }
+  SH.ax = axS / n; SH.ay = ayS / n;
+  const dr = Math.hypot(L.dx, L.dy), DM = 42;
+  if (dr > DM) {
+    L.dx *= DM / dr; L.dy *= DM / dr;
+    const ux = L.dx / DM, uy = L.dy / DM, radial = L.vx * ux + L.vy * uy;
+    if (radial > 0) { L.vx -= radial * ux; L.vy -= radial * uy; }
+  }
+}
+function detectShake(dt, tnow) {
+  const ag = Math.hypot(SH.ax, SH.ay) / G_PX;
+  rms += (ag * ag - rms) * Math.min(1, dt / .25);
+  if (ag > .8 && tnow - SK.lastPeak > .07) {
+    const ux = SH.ax / (ag * G_PX), uy = SH.ay / (ag * G_PX);
+    if (!SK.dir || ux * SK.dir[0] + uy * SK.dir[1] < -.3) { SK.peaks.push(tnow); SK.lastPeak = tnow; SK.dir = [ux, uy]; }
+  }
+  SK.peaks = SK.peaks.filter(t => tnow - t < 1);
+  if (!SK.on && SK.peaks.length >= 3) { SK.on = true; onShakeStart(); }
+  if (SK.on && tnow - SK.lastPeak > .4) { SK.on = false; SK.dir = null; SK.peaks = []; onShakeEnd(); }
+  if (!SK.on && SK.dir && tnow - SK.lastPeak > 1) SK.dir = null;
+}
+
+// ---------- 每一帧 ----------
+let lastT = performance.now();
+function step(dt, now) {
+  const tnow = now / 1000;
+  physics(dt);
+  detectShake(dt, tnow);
+
+  if (churnT > 0) {
+    churnT -= dt; churnAcc += dt;
+    if (churnAcc > .17) { churnAcc = 0; impulse(rand(90, 150)); if (Math.random() < .6) sfxGlug(.5); }
+  }
+  const lsp = Math.hypot(L.vx, L.vy), lspE = inviteHush > 0 ? 0 : lsp;
+  const Eraw = Math.max(clamp((Math.sqrt(rms) - .2) / 1.3, 0, 1), clamp(lspE / 260, 0, 1) * .7, churnT > 0 ? .55 : 0);
+  E += (Eraw - E) * Math.min(1, dt / (Eraw > E ? .06 : .3));
+  const mt = clamp(.06 + E * 1.15, 0, 1);
+  L.murk += (mt - L.murk) * Math.min(1, dt / (mt > L.murk ? .12 : Math.max(.1, P.clearTime / 3)));
+
+  F1.x += 3.2 * dt; F1.y += 1.2 * dt;
+  F2.x += (-2.2 - L.vy * 1.1 + E * 70 * Math.cos(tnow * 2.3)) * dt;
+  F2.y += (1.6 + L.vx * 1.1 + E * 70 * Math.sin(tnow * 1.7)) * dt;
+
+  // 颗粒
+  for (const p of parts) {
+    p.vx += (Math.random() - .5) * 26 * dt + (Math.random() - .5) * E * 700 * dt;
+    p.vy += (Math.random() - .5) * 26 * dt + (Math.random() - .5) * E * 700 * dt;
+    const damp = Math.max(0, 1 - 1.6 * dt); p.vx *= damp; p.vy *= damp;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.fade = Math.min(1, p.fade + dt * .7);
+    const par = lerp(1.25, .7, p.z);
+    if (Math.hypot(p.x + L.dx * par, p.y + L.dy * par) > RWIN - 6) Object.assign(p, newParticle(0));
+  }
+  // 气泡
+  if (P.bubbles) {
+    if (state === 'stir' || churnT > 0) { bubbleAcc += dt * (2 + E * 7); while (bubbleAcc > 1) { bubbleAcc -= 1; spawnBubbleAnywhere(); } }
+    else if (state !== 'dark' && state !== 'off') { idleBubble -= dt; if (idleBubble <= 0) { idleBubble = rand(6, 11); spawnBubbleAnywhere(); } }
+  }
+  for (const b of bubbles) {
+    b.t += dt;
+    if (P.orient === 'upright') { b.y -= (16 + b.r * 7) * dt; b.x += Math.sin(b.t * 3 + b.w) * 9 * dt; b.z = .4; }
+    else { b.z -= dt * b.sp; b.x += Math.sin(b.t * 2.4 + b.w) * 5 * dt; }
+    const x = b.x + L.dx * .95, y = b.y + L.dy * .95;
+    if (b.z <= 0 || Math.hypot(x, y) > RWIN - 9) {
+      b.dead = true;
+      const rr = P.orient === 'flat' ? b.r : b.r;
+      pops.push({ x: b.x, y: b.y, r: rr, t: 0 });
+      if (Math.random() < .5) sfxPip();
+    }
+  }
+  bubbles = bubbles.filter(b => !b.dead);
+  for (const p of pops) p.t += dt;
+  pops = pops.filter(p => p.t < .2);
+
+  // 三角
+  if (T.mode === 'rise') { T.t += dt; riseCompute(); }
+  else if (T.mode === 'sink') { T.t += dt; sinkCompute(); }
+  let gA = 0;
+  if (T.mode === 'rise') gA = .17 * (1 - T.s); else if (T.mode === 'shown') gA = .15; else if (T.mode === 'sink') gA = .15 * (1 - T.s);
+  G.pulse *= Math.exp(-dt / .4);
+  G.amount = gA + G.pulse * .2;
+  G.x = T.x + L.dx * T.follow; G.y = T.y + L.dy * T.follow;
+
+  // 状态
+  stateT += dt;
+  if (state === 'quiet' && stateT >= quietDur) startRise();
+  else if (state === 'shown' && stateT > 20 && !SK.on) { startSink(2.2); setState('sinking'); }
+  else if (state === 'sinking' && T.mode === 'none') setState('idle');
+  else if (state === 'question' && Q) {
+    Q.t += dt;
+    if (Q.t >= 2.6) {
+      Q = null;
+      if (P.autoReveal) { churnT = .8; enterQuiet(1.8); }
+      else { hintShort = true; setState('idle'); }
+    }
+  }
+  const dimT = (state === 'dark' || state === 'off') ? 1 : 0;
+  dim += (dimT - dim) * Math.min(1, dt / .25);
+  // 屏上没有答案、静了 0.8 秒，提示从液体深处浮上来；一摇就被搅散
+  const hintOn = state === 'idle' && stateT > .8;
+  hintA += ((hintOn ? 1 : 0) - hintA) * Math.min(1, dt / (hintOn ? .9 : .18));
+  if (hintA < .02) hintClock = 0; else hintClock += dt;
+  // 每 6 秒液体自己左右晃一下，像在招呼你摇；这一下不出声、不变浑
+  if (hintOn && hintA > .9) { inviteT += dt; if (inviteT > 6) { inviteT = 0; L.vx += 110; kick2 = .24; inviteHush = 1.4; } }
+  else inviteT = 0;
+  if (kick2 > 0) { kick2 -= dt; if (kick2 <= 0) L.vx -= 160; }
+  if (inviteHush > 0) inviteHush -= dt;
+
+  // 声音
+  if (AU.ac && AU.slosh) {
+    const on = P.sound && state !== 'dark' && state !== 'off';
+    const Ea = Math.max(E, clamp(lspE / 240, 0, 1) * .6);
+    const tt = AU.ac.currentTime;
+    AU.slosh.gain.setTargetAtTime(on ? .5 * Math.pow(Ea, 1.4) : 0, tt, .05);
+    AU.sloshBP.frequency.setTargetAtTime(380 + 1500 * clamp(lsp / 240, 0, 1), tt, .05);
+    if (on && lspE > 70 && L.vx * lastLv[0] + L.vy * lastLv[1] < 0 && tnow - lastGlug > .11) { sfxGlug(clamp(lsp / 260, .2, 1)); lastGlug = tnow; }
+  }
+  lastLv = [L.vx, L.vy];
+}
+
+function drawParticles(front, depth) {
+  for (const p of parts) {
+    if (front ? p.z > depth : p.z <= depth) continue;
+    const par = lerp(1.25, .7, p.z);
+    const x = CX + p.x + L.dx * par, y = CY + p.y + L.dy * par;
+    const r = lerp(3.1, .8, Math.pow(p.z, .7));
+    const a = lerp(.34, .09, p.z) * p.fade * (1 - L.murk * .55 * p.z);
+    ctx.globalAlpha = a;
+    if (r > 1.8) { const s = r * 3.4; ctx.drawImage(dot, x - s / 2, y - s / 2, s, s); }
+    else { ctx.fillStyle = rgb(TH.cream); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawTri() {
+  const pal = PALETTES[P.palette];
+  const x = CX + T.x + L.dx * T.follow, y = CY + T.y + L.dy * T.follow;
+  if (T.vecA > .002) {
+    const col = mix(LIQ_MID, pal.face, clamp(1 - T.s * .9, 0, 1));
+    const soft = T.s, layers = [[1 + .12 * soft, .22], [1 + .06 * soft, .33], [1, .55 + .45 * (1 - soft)]];
+    for (const [k, a] of layers) {
+      triPath(ctx, x, y, RC * T.sc * k, T.ang, CORNER * T.sc * k);
+      ctx.fillStyle = rgb(col, T.vecA * a); ctx.fill();
+    }
+  }
+  if (T.sprA > .002 && sprites) {
+    const A = T.sprA * (1 - T.s * .6), b = clamp(T.blur, 0, 3), i = Math.min(2, Math.floor(b)), f = b - i;
+    const sz = SPR * T.sc * (1 + T.bump);
+    const draw = (img, a) => { if (a <= .002) return; ctx.globalAlpha = a; ctx.drawImage(img, x - sz / 2, y - sz / 2, sz, sz); };
+    draw(sprites[i], A * (1 - f)); draw(sprites[i + 1], A * f);
+    ctx.globalAlpha = 1;
+  }
+}
+function drawBubbles() {
+  ctx.lineWidth = 1;
+  for (const b of bubbles) {
+    const x = CX + b.x + L.dx * .95, y = CY + b.y + L.dy * .95;
+    const flat = P.orient === 'flat';
+    const rr = flat ? b.r * (.35 + .65 * (1 - b.z)) : b.r, a = flat ? .12 + .5 * (1 - b.z) : .45;
+    ctx.globalAlpha = a;
+    ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.fillStyle = rgb(TH.cream, .06); ctx.fill();
+    ctx.strokeStyle = rgb(TH.cream, .8); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x - rr * .35, y - rr * .35, Math.max(.6, rr * .22), 0, TAU); ctx.fillStyle = rgb(TH.cream, 1); ctx.fill();
+  }
+  for (const p of pops) {
+    const u = p.t / .2;
+    ctx.globalAlpha = (1 - u) * .5;
+    ctx.beginPath(); ctx.arc(CX + p.x + L.dx * .95, CY + p.y + L.dy * .95, p.r + u * 7, 0, TAU);
+    ctx.strokeStyle = rgb(TH.cream); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawText() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (hintA > .01) {
+    // 提示在答案浮出的地方：从深处由糊变清地浮上来，跟着液体晃，慢慢呼吸
+    const hs = hintSprites(), b = (1 - hintA) * 2, i = Math.min(1, Math.floor(b)), f = b - i;
+    const A = hintA * (.8 + .2 * Math.cos(hintClock * TAU / 3.4));
+    const w = hs[0].width, h = hs[0].height;
+    ctx.save();
+    ctx.translate(CX + L.dx * .6, CY - 4 + L.dy * .6 + (1 - hintA) * 14);
+    ctx.rotate(angFinal());
+    if (A * (1 - f) > .002) { ctx.globalAlpha = A * (1 - f); ctx.drawImage(hs[i], -w / 2, -h / 2); }
+    if (A * f > .002) { ctx.globalAlpha = A * f; ctx.drawImage(hs[i + 1], -w / 2, -h / 2); }
+    ctx.restore();
+  }
+  if (Q) {
+    const t = Q.t, a = t < .4 ? t / .4 : t < 1.8 ? 1 : 1 - (t - 1.8) / .8, sink = t < 1.8 ? 0 : E_.in((t - 1.8) / .8) * 26;
+    ctx.globalAlpha = clamp(a, 0, 1); ctx.fillStyle = rgb(TH.ink2); ctx.font = `22px ${FONT}`;
+    const y0 = Q.lines.length > 1 ? 80 : 94;
+    Q.lines.forEach((ln, i) => ctx.fillText(ln, CX + L.dx * .5, y0 + i * 30 + sink + L.dy * .5));
+  }
+  ctx.globalAlpha = 1;
+}
+function drawGuides() {
+  ctx.save(); ctx.setLineDash([5, 6]); ctx.lineWidth = 1;
+  ctx.strokeStyle = rgb(TH.ink2, .55); ctx.beginPath(); ctx.arc(CX, CY, 200, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = rgb(TH.sage, .45); ctx.beginPath(); ctx.arc(CX, CY, 140, 0, TAU); ctx.stroke();
+  ctx.restore();
+}
+function draw() {
+  ctx.clearRect(0, 0, W, W);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(CX, CY, RWIN, 0, TAU); ctx.clip();
+  renderLiquid();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(lq, 0, 0, LW, LW, 0, 0, W, W);
+  const on = T.mode !== 'none', depth = on ? T.s : -1;
+  drawParticles(false, depth);
+  if (on) { drawTri(); drawParticles(true, depth); }
+  drawBubbles();
+  drawText();
+  ctx.restore();
+  ctx.drawImage(glass, 0, 0);
+  if (P.guides) drawGuides();
+  if (dim > .002) { ctx.fillStyle = `rgba(0,0,0,${dim.toFixed(3)})`; ctx.fillRect(0, 0, W, W); }
+}
+
+// ---------- 界面 ----------
+const bezel = $('bezel'), phasesEl = $('phases'), barEl = $('bar'), statusEl = $('statusText'), clockEl = $('clock');
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ORDER = ['stir', 'quiet', 'shadow', 'ascend', 'focus', 'contact', 'shown'];
+const STATUS = { idle: '空着，等你想个问题', stir: '在摇', quiet: '停手了，等它静下来', shadow: '深处有个影子', ascend: '往上浮，慢慢转正',
+  focus: '字慢慢清楚', contact: '贴住玻璃', shown: '答案', sinking: '沉下去', dark: '扣着放：熄屏、静音', off: '息屏了：点屏幕或按侧键亮起', question: '带着问题打开' };
+let lastPhase = null, lastStatus = '', lastClock = '';
+function updateUI() {
+  const scale = canvas.getBoundingClientRect().width / W || 1;
+  bezel.style.transform = reduceMotion ? '' : `translate(${(SH.x * scale).toFixed(1)}px, ${(SH.y * scale).toFixed(1)}px)`;
+  const ph = state === 'rise' ? T.phase : (state === 'stir' || state === 'quiet' || state === 'shown') ? state : null;
+  if (ph !== lastPhase) {
+    const at = ORDER.indexOf(ph);
+    for (const li of phasesEl.children) {
+      const k = ORDER.indexOf(li.dataset.p);
+      li.classList.toggle('on', k === at);
+      li.classList.toggle('done', at >= 0 && k < at);
+    }
+    lastPhase = ph;
+  }
+  const st = STATUS[state === 'rise' ? T.phase : state] || '';
+  if (st !== lastStatus) { statusEl.textContent = st; lastStatus = st; }
+  let frac = 0, clk = '';
+  const total = quietDur + riseTotal();
+  if (state === 'quiet') { frac = stateT / total; clk = `停手后 ${stateT.toFixed(2)} 秒`; }
+  else if (state === 'rise') { frac = (quietDur + T.t) / total; clk = `停手后 ${(quietDur + T.t).toFixed(2)} 秒`; }
+  else if (state === 'shown') { frac = 1; clk = lastTotal ? `停手到读出答案 ${lastTotal.toFixed(2)} 秒` : ''; }
+  barEl.style.width = (clamp(frac, 0, 1) * 100).toFixed(1) + '%';
+  if (clk !== lastClock) { clockEl.textContent = clk; lastClock = clk; }
+  $('facedown').hidden = state !== 'dark';
+  $('btnFace').textContent = state === 'dark' ? '翻回来' : '扣下';
+}
+let hapT = 0;
+function hapticFlash() { const el = $('haptic'); el.classList.add('on'); clearTimeout(hapT); hapT = setTimeout(() => el.classList.remove('on'), 320); }
+
+function frame(now) {
+  const dt = Math.min(.05, Math.max(.001, (now - lastT) / 1000));
+  lastT = now;
+  step(dt, now);
+  draw();
+  updateUI();
+  requestAnimationFrame(frame);
+}
+
+// ---------- 声音（全部合成） ----------
+const AU = { ac: null, master: null, hp: null, lp: null, noise: null, slosh: null, sloshBP: null, shim: null };
+function audioInit() {
+  if (!P.sound) return;
+  if (AU.ac) { if (AU.ac.state === 'suspended') AU.ac.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  const ac = AU.ac = new AC();
+  AU.master = ac.createGain(); AU.master.gain.value = P.volume;
+  AU.hp = ac.createBiquadFilter(); AU.hp.type = 'highpass'; AU.hp.frequency.value = 220; AU.hp.Q.value = .7;
+  AU.lp = ac.createBiquadFilter(); AU.lp.type = 'lowpass'; AU.lp.frequency.value = 7500;
+  routeSpeaker();
+  const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  AU.noise = buf;
+  const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+  AU.sloshBP = ac.createBiquadFilter(); AU.sloshBP.type = 'bandpass'; AU.sloshBP.frequency.value = 600; AU.sloshBP.Q.value = .9;
+  AU.slosh = ac.createGain(); AU.slosh.gain.value = 0;
+  src.connect(AU.sloshBP); AU.sloshBP.connect(AU.slosh); AU.slosh.connect(AU.master); src.start();
+}
+function routeSpeaker() {
+  if (!AU.ac) return;
+  AU.master.disconnect(); AU.hp.disconnect(); AU.lp.disconnect();
+  if (P.speakerSim) { AU.master.connect(AU.hp); AU.hp.connect(AU.lp); AU.lp.connect(AU.ac.destination); }
+  else AU.master.connect(AU.ac.destination);
+}
+const ready = () => AU.ac && P.sound && state !== 'dark' && state !== 'off';
+function env(g, t, peak, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + dur); }
+function bell(f, t0, glide) {
+  const ac = AU.ac, t = ac.currentTime + t0;
+  for (const [m, a, d] of [[1, .16, 1.6], [2.76, .045, .7], [5.4, .018, .35]]) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.setValueAtTime(f * m, t);
+    if (glide) o.frequency.exponentialRampToValueAtTime(f * m * glide, t + .45);
+    env(g, t, a, d); o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + d + .05);
+  }
+}
+function sfxTone(tone, t0) {
+  if (!ready()) return;
+  if (tone === 'yes') { bell(659.25, t0); bell(987.77, t0 + .16); }
+  else if (tone === 'maybe') bell(880, t0);
+  else bell(880, t0, .84);
+}
+function sfxPop() {
+  if (!ready()) return;
+  const ac = AU.ac, t = ac.currentTime;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(1150, t); o.frequency.exponentialRampToValueAtTime(480, t + .07);
+  env(g, t, .22, .13); o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + .16);
+  const n = ac.createBufferSource(), hp = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = AU.noise; hp.type = 'highpass'; hp.frequency.value = 2200; env(ng, t, .06, .03);
+  n.connect(hp); hp.connect(ng); ng.connect(AU.master); n.start(t, Math.random()); n.stop(t + .05);
+}
+function sfxPip() {
+  if (!ready()) return;
+  const ac = AU.ac, t = ac.currentTime;
+  if (t - lastPip < .06) return; lastPip = t;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(1800, t); o.frequency.exponentialRampToValueAtTime(2700, t + .03);
+  env(g, t, .035, .06); o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + .08);
+}
+function sfxGlug(s) {
+  if (!ready()) return;
+  const ac = AU.ac, t = ac.currentTime;
+  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+  n.buffer = AU.noise; bp.type = 'bandpass'; bp.Q.value = 5;
+  bp.frequency.setValueAtTime(rand(650, 1100), t); bp.frequency.exponentialRampToValueAtTime(rand(400, 600), t + .09);
+  env(g, t, .22 * s, .1); n.connect(bp); bp.connect(g); g.connect(AU.master); n.start(t, Math.random()); n.stop(t + .14);
+}
+function shimmerStart(dur) {
+  if (!ready()) return;
+  shimmerStop(true);
+  const ac = AU.ac, t = ac.currentTime;
+  const g = ac.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.05, t + Math.max(.2, dur)); g.connect(AU.master);
+  const o1 = ac.createOscillator(), o2 = ac.createOscillator(), g2 = ac.createGain();
+  o1.frequency.value = 1046.5; o2.frequency.value = 1567.98; g2.gain.value = .5;
+  o1.connect(g); o2.connect(g2); g2.connect(g);
+  const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 4.6; lg.gain.value = 5;
+  lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
+  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = AU.noise; n.loop = true; bp.type = 'bandpass'; bp.Q.value = 1.3;
+  bp.frequency.setValueAtTime(900, t); bp.frequency.exponentialRampToValueAtTime(2800, t + Math.max(.2, dur));
+  ng.gain.value = .7; n.connect(bp); bp.connect(ng); ng.connect(g);
+  const srcs = [o1, o2, lfo, n]; srcs.forEach(s => s.start(t));
+  AU.shim = { g: g, srcs: srcs };
+}
+function shimmerStop(fast) {
+  const s = AU.shim; if (!s || !AU.ac) return;
+  const t = AU.ac.currentTime;
+  if (s.g.gain.cancelAndHoldAtTime) s.g.gain.cancelAndHoldAtTime(t); else s.g.gain.cancelScheduledValues(t);
+  s.g.gain.setTargetAtTime(0, t, fast ? .02 : .09);
+  s.srcs.forEach(x => { try { x.stop(t + (fast ? .12 : .6)); } catch (e) { /* 已经停了 */ } });
+  AU.shim = null;
+}
+function stopAllSound() {
+  shimmerStop(true);
+  if (AU.ac && AU.slosh) AU.slosh.gain.setTargetAtTime(0, AU.ac.currentTime, .02);
+}
+
+// ---------- 触摸：按住甩 = 摇，轻点 = 轻晃 ----------
+let PD = null;
+canvas.addEventListener('pointerdown', e => {
+  audioInit();
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 拿不到也照常 */ }
+  PD = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!PD) return;
+  const scale = canvas.getBoundingClientRect().width / W || 1;
+  const dx = (e.clientX - PD.x) / scale, dy = (e.clientY - PD.y) / scale;
+  if (!PD.moved && Math.hypot(dx, dy) > 10) {
+    PD.moved = true; SH.dragging = true; SH.synth = -1;
+    SH.gx = SH.x; SH.gy = SH.y; SH.sx = SH.x; SH.sy = SH.y; SH.tx = SH.x; SH.ty = SH.y;
+  }
+  if (SH.dragging) {
+    const r = Math.hypot(dx, dy), lim = 110, k = r > 0 ? lim * Math.tanh(r / lim) / r : 0;
+    SH.tx = SH.gx + dx * k; SH.ty = SH.gy + dy * k;
+  }
+});
+function endPointer() {
+  if (PD && !PD.moved && performance.now() - PD.t < 1500) onTap();
+  SH.dragging = false; PD = null;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', () => { SH.dragging = false; PD = null; });
+
+$('btnShake').addEventListener('click', () => {
+  audioInit();
+  const a = Math.random() * TAU; SH.axX = Math.cos(a); SH.axY = Math.sin(a); SH.synth = 0;
+});
+$('btnTap').addEventListener('click', onTap);
+$('btnFace').addEventListener('click', () => { audioInit(); if (state === 'dark') faceUp(); else faceDown(); });
+$('btnKey').addEventListener('click', onKey);
+$('btnRelaunch').addEventListener('click', () => { audioInit(); relaunch(); });
+$('btnAsk').addEventListener('click', () => askWithQuestion($('question').value));
+
+// ---------- 参数面板 ----------
+const FMT = {
+  period: v => v.toFixed(2) + ' 秒', damping: v => v.toFixed(2), couple: v => v.toFixed(2), murkMax: v => v.toFixed(2),
+  clearTime: v => v.toFixed(1) + ' 秒', particles: v => v + ' 个', quietMin: v => v.toFixed(1) + ' 秒', quietMax: v => v.toFixed(1) + ' 秒',
+  tShadow: v => v.toFixed(1) + ' 秒', tAscend: v => v.toFixed(1) + ' 秒', tFocus: v => v.toFixed(1) + ' 秒',
+  volume: v => Math.round(v * 100) + '%', holder: v => v + '°'
+};
+function updateOut(k) { const o = document.querySelector(`[data-out="${k}"]`); if (o && FMT[k]) o.textContent = FMT[k](P[k]); }
+function syncInput(k) {
+  document.querySelectorAll(`[data-key="${k}"]`).forEach(el => {
+    if (el.type === 'radio') el.checked = String(P[k]) === el.value;
+    else if (el.type === 'checkbox') el.checked = !!P[k];
+    else el.value = String(P[k]);
+  });
+  updateOut(k);
+}
+function updateTotals() {
+  const r = P.tShadow + P.tAscend + P.tFocus + CONTACT;
+  $('total').textContent = `停手到读出答案：${(P.quietMin + r).toFixed(1)}–${(Math.max(P.quietMin, P.quietMax) + r).toFixed(1)} 秒（静的长短每次随机）`;
+}
+function updateHolder() {
+  const flat = P.orient === 'flat', h = $('holder');
+  h.hidden = !flat; $('holderRow').hidden = !flat;
+  const a = P.holder * Math.PI / 180;
+  h.style.left = (50 + 47 * Math.sin(a)) + '%'; h.style.top = (50 - 47 * Math.cos(a)) + '%';
+}
+function renderExport() {
+  const o = {}; for (const k of TUNING) o[k] = P[k];
+  $('exportPre').textContent = JSON.stringify(o, null, 2);
+}
+function rebuildCurrent() {
+  if (!current) return;
+  const a = angFinal(); buildSprite(current, a);
+  if (T.mode === 'shown') { T.angF = a; T.ang = a; }
+}
+function syncAnswerSelect() {
+  const sel = $('answerSel'); sel.textContent = '';
+  const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = '下一句：随机（不连着重复）'; sel.appendChild(o0);
+  ANSWERS.forEach((a, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = `下一句：${TONE[a.tone]} · ${a[P.lang]}`; sel.appendChild(o); });
+  sel.value = String(P.fixed);
+}
+function setP(k, v) {
+  if (typeof DEFAULTS[k] === 'number') v = Number(v);
+  P[k] = v;
+  if (k === 'quietMin' && P.quietMax < v) { P.quietMax = v; syncInput('quietMax'); }
+  if (k === 'quietMax' && P.quietMin > v) { P.quietMin = v; syncInput('quietMin'); }
+  if (k === 'palette') { buildLUT(); rebuildCurrent(); }
+  if (k === 'particles') initParticles();
+  if (k === 'lang') { rebuildCurrent(); renderFitList(); syncAnswerSelect(); }
+  if (k === 'orient' || k === 'holder') { updateHolder(); rebuildCurrent(); }
+  if (k === 'volume' && AU.master) AU.master.gain.value = v;
+  if (k === 'speakerSim') routeSpeaker();
+  if (k === 'sound') { if (v) audioInit(); else stopAllSound(); }
+  if (k === 'bubbles' && !v) bubbles = [];
+  updateOut(k); updateTotals(); renderExport(); save();
+}
+document.querySelectorAll('[data-key]').forEach(el => {
+  const k = el.dataset.key;
+  if (el.type === 'radio') el.addEventListener('change', () => { if (el.checked) setP(k, el.value); });
+  else if (el.type === 'checkbox') el.addEventListener('change', () => setP(k, el.checked));
+  else el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => setP(k, el.value));
+});
+$('btnReset').addEventListener('click', () => {
+  P = Object.assign({}, DEFAULTS);
+  Object.keys(DEFAULTS).forEach(syncInput);
+  buildLUT(); initParticles(); updateHolder(); rebuildCurrent(); syncAnswerSelect(); renderFitList();
+  if (AU.master) AU.master.gain.value = P.volume; routeSpeaker();
+  updateTotals(); renderExport(); save();
+});
+$('btnCopy').addEventListener('click', () => {
+  const txt = $('exportPre').textContent, btn = $('btnCopy');
+  const done = ok => { btn.textContent = ok ? '复制好了' : '没复制上，已选中，请手动复制'; setTimeout(() => { btn.textContent = '复制参数'; }, 1600); };
+  const pick = () => { const r = document.createRange(); r.selectNodeContents($('exportPre')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+  try { navigator.clipboard.writeText(txt).then(() => done(true), () => { pick(); done(false); }); }
+  catch (e) { pick(); done(false); }
+});
+
+// 40 句逐句核排版
+const measure = mk(8).getContext('2d');
+function renderFitList() {
+  const ul = $('fitList'); ul.textContent = '';
+  let bad = 0, small = 0;
+  for (const lang of ['zh', 'en']) {
+    ANSWERS.forEach((a, i) => {
+      const lay = layoutAnswer(a[lang], lang, measure);
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button';
+      const t1 = document.createElement('span'); t1.className = 'tone'; t1.textContent = (lang === 'zh' ? '中 · ' : '英 · ') + TONE[a.tone];
+      const t2 = document.createElement('span'); t2.textContent = a[lang];
+      const t3 = document.createElement('span');
+      if (!lay.fit) { t3.className = 'res bad'; t3.textContent = '放不下'; bad++; }
+      else { t3.className = 'res'; t3.textContent = `${lay.size} 号 · ${lay.lines.length} 行`; if (lay.size < 24) small++; }
+      b.append(t1, t2, t3);
+      b.addEventListener('click', () => showNow(i, lang));
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  $('fitSum').textContent = bad ? `40 句里 ${bad} 句放不下（要改短），${small} 句缩到了 22 或 20 号` : `40 句都放得下；${small} 句缩到了 22 或 20 号。点一句直接画出来`;
+}
+function showNow(i, lang) {
+  audioInit();
+  if (P.lang !== lang) { P.lang = lang; syncInput('lang'); syncAnswerSelect(); save(); }
+  lastIdx = i; current = ANSWERS[i];
+  const a = angFinal(); buildSprite(current, a);
+  Object.assign(T, { mode: 'shown', phase: 'shown', s: 0, sc: 1, ang: a, angF: a, x: 0, y: 0, vecA: 0, sprA: 1, blur: 0, bump: 0, follow: .3 });
+  Q = null; churnT = 0; lastTotal = 0; shimmerStop(true);
+  setState('shown');
+}
+
+// ---------- 开始 ----------
+Object.keys(DEFAULTS).forEach(syncInput);
+syncAnswerSelect();
+buildLUT(); initParticles(); updateHolder(); updateTotals(); renderExport();
+renderFitList();
+const allText = ANSWERS.map(a => a.zh + a.en).join('') + '想个问题，摇一摇今晚要不要吃火锅Give it a shake Ask a question, then shake';
+if (document.fonts && document.fonts.load) {
+  Promise.all([document.fonts.load(`24px ${FONT}`, allText), document.fonts.load(`16px ${FONT}`, '摇一摇')])
+    .then(() => { fontsReady = true; rebuildCurrent(); renderFitList(); })
+    .catch(() => { /* 字体没下来就用系统字 */ });
+}
+requestAnimationFrame(t => { lastT = t; frame(t); });
+})();
+</script>
