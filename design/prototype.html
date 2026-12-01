@@ -155,11 +155,16 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--
 
     <div class="group">
       <h2>浮出</h2>
+      <div class="seg" role="radiogroup" aria-label="答案的样子">
+        <span class="lbl">答案的样子</span>
+        <label><input type="radio" name="reveal" value="ink" data-key="reveal"><span>墨聚成字</span></label>
+        <label><input type="radio" name="reveal" value="tri" data-key="reveal"><span>三角</span></label>
+      </div>
       <label class="row"><span>静 · 最短</span><input type="range" id="quietMin" data-key="quietMin" min="0.3" max="3" step="0.1"><output data-out="quietMin"></output></label>
       <label class="row"><span>静 · 最长</span><input type="range" id="quietMax" data-key="quietMax" min="0.3" max="3" step="0.1"><output data-out="quietMax"></output></label>
-      <label class="row"><span>暗影</span><input type="range" id="tShadow" data-key="tShadow" min="0.3" max="3" step="0.1"><output data-out="tShadow"></output></label>
-      <label class="row"><span>上浮、转正</span><input type="range" id="tAscend" data-key="tAscend" min="0.3" max="3" step="0.1"><output data-out="tAscend"></output></label>
-      <label class="row"><span>显字</span><input type="range" id="tFocus" data-key="tFocus" min="0.2" max="2.5" step="0.1"><output data-out="tFocus"></output></label>
+      <label class="row"><span data-lbl="tShadow">暗影</span><input type="range" id="tShadow" data-key="tShadow" min="0.3" max="3" step="0.1"><output data-out="tShadow"></output></label>
+      <label class="row"><span data-lbl="tAscend">上浮、转正</span><input type="range" id="tAscend" data-key="tAscend" min="0.3" max="3" step="0.1"><output data-out="tAscend"></output></label>
+      <label class="row"><span data-lbl="tFocus">显字</span><input type="range" id="tFocus" data-key="tFocus" min="0.2" max="2.5" step="0.1"><output data-out="tFocus"></output></label>
       <div class="total" id="total"></div>
     </div>
 
@@ -187,7 +192,7 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--
       <h2>参数</h2>
       <pre id="exportPre"></pre>
       <div class="btns"><button id="btnCopy" type="button">复制参数</button><button id="btnReset" type="button">恢复默认</button></div>
-      <p class="note">画法照真机的做法来：液体半分辨率、查颜色表上色；暗影和上浮画不带字的矢量三角，显字时换成预先算好的三档模糊图交叉淡入，每帧不转图。帧数要上真机量。</p>
+      <p class="note">画法照真机的做法来：液体半分辨率、查颜色表上色；字预先画好四档模糊，显字时交叉淡入，每帧不转图。墨聚成字是液体自己往中间聚：取纹理的坐标往中心收、绕中心转，中间加一团带纹理的亮。声音就是真机那套合成（sound_dsp.c 搬过来的，24 kHz、5 毫秒一块），墨聚成字多的三样声音真机还没有。</p>
     </div>
   </aside>
 </main>
@@ -247,11 +252,13 @@ const ANSWERS = [
 const TONE = { yes: '是', maybe: '说不准', no: '否' };
 
 // ---------- 参数 ----------
-const KEY = 'mysticball.proto.v1';
+// v2：时长换成真机上试过的那组（2026-11-30 嫌慢缩短的），默认看墨聚成字
+const KEY = 'mysticball.proto.v2';
 const DEFAULTS = { palette: 'ink', period: 0.8, damping: 0.35, couple: 0.35, murkMax: 0.6, clearTime: 1.6, particles: 24, bubbles: true,
-  quietMin: 0.8, quietMax: 1.4, tShadow: 1.0, tAscend: 1.2, tFocus: 0.8, sound: true, volume: 0.7, speakerSim: true,
+  reveal: 'ink', quietMin: 0.5, quietMax: 0.9, tShadow: 0.7, tAscend: 0.9, tFocus: 0.6, sound: true, volume: 0.7, speakerSim: true,
   lang: 'zh', orient: 'upright', holder: 180, autoReveal: true, guides: false, fixed: -1 };
-const TUNING = ['palette', 'period', 'damping', 'couple', 'murkMax', 'clearTime', 'particles', 'bubbles', 'quietMin', 'quietMax', 'tShadow', 'tAscend', 'tFocus'];
+const TUNING = ['palette', 'period', 'damping', 'couple', 'murkMax', 'clearTime', 'particles', 'bubbles', 'reveal', 'quietMin', 'quietMax', 'tShadow', 'tAscend', 'tFocus'];
+const INK = () => P.reveal === 'ink';
 const CONTACT = 0.24;
 let P = Object.assign({}, DEFAULTS);
 try {
@@ -329,22 +336,44 @@ const LIQ = (function () {
 })();
 
 const L = { dx: 0, dy: 0, vx: 0, vy: 0, murk: 0.06 };
-const F1 = { x: 0, y: 0 }, F2 = { x: 37, y: 91 };
+const F1 = { x: 0, y: 0 }, F2 = { x: 37, y: 91 }, F3 = { x: 71, y: 13 };
 const G = { x: 0, y: 0, amount: 0, pulse: 0 };
+// 墨：a 那团亮有多浓，sig 多大（像素），pull 往中心收了多少，swirl 绕中心转了多少（弧度），mix 收过转过的纹理露出多少
+// （散开时淡回平常的液体，淡完了转和收才归零，免得看得出倒着转回去），x、y 中心（跟着液体晃）
+const IK = { a: 0, sig: 160, pull: 0, swirl: 0, mix: 0, x: 0, y: 0 };
 
 function renderLiquid() {
   const amp = 0.06 + L.murk * P.murkMax;
-  const s1 = 1 / 3.4, s2 = 1 / 1.7, ca = Math.cos(.65), sa = Math.sin(.65);
+  const s1 = 1 / 3.4, s2 = 1 / 1.7, s3 = 1 / 1.15, ca = Math.cos(.65), sa = Math.sin(.65);
   const dx1 = L.dx, dy1 = L.dy, dx2 = L.dx * 1.4, dy2 = L.dy * 1.4;
   const gA = G.amount, gx = G.x, gy = G.y, gInv = 1 / (175 * 175);
+  const ink = IK.a > .002 || IK.mix > .002;
+  const ia = IK.a, ix = IK.x, iy = IK.y, iInv = 1 / (IK.sig * IK.sig), pInv = 1 / (185 * 185), pull = IK.pull, sw = IK.swirl, mix = IK.mix;
   const { n, i: idx, x: X, y: Y, b: B } = LIQ;
   for (let k = 0; k < n; k++) {
-    const x = X[k], y = Y[k];
-    const n1 = samp((x - dx1 + F1.x) * s1, (y - dy1 + F1.y) * s1);
+    const x0 = X[k], y0 = Y[k];
+    let x = x0, y = y0, g = 0, n3 = .5;
+    if (ink) {
+      // 离墨的中心越近，取纹理的地方越往外、转得越多：看上去纹理往中心流、打着旋
+      const ex = x - ix, ey = y - iy, d2 = ex * ex + ey * ey, w = Math.exp(-d2 * pInv);
+      const sc = 1 + pull * w, th = sw * w, c = Math.cos(th), sn = Math.sin(th);
+      x = ix + (ex * c - ey * sn) * sc; y = iy + (ex * sn + ey * c) * sc;
+      g = Math.exp(-d2 * iInv);
+      n3 = samp((x - dx1 + F3.x) * s3, (y - dy1 + F3.y) * s3);
+    }
+    let n1 = samp((x - dx1 + F1.x) * s1, (y - dy1 + F1.y) * s1);
     const xr = x - dx2, yr = y - dy2;
-    const n2 = samp((xr * ca - yr * sa + F2.x) * s2, (xr * sa + yr * ca + F2.y) * s2);
+    let n2 = samp((xr * ca - yr * sa + F2.x) * s2, (xr * sa + yr * ca + F2.y) * s2);
+    if (ink && mix < .999) {
+      // 散开的后半段：收过转过的纹理淡回平常的（交叉，不倒着转回去）
+      const xu = x0 - dx2, yu = y0 - dy2;
+      const u1 = samp((x0 - dx1 + F1.x) * s1, (y0 - dy1 + F1.y) * s1), u2 = samp((xu * ca - yu * sa + F2.x) * s2, (xu * sa + yu * ca + F2.y) * s2);
+      n1 = u1 + (n1 - u1) * mix; n2 = u2 + (n2 - u2) * mix;
+    }
     let v = B[k] + amp * ((n1 * .62 + n2 * .38) - .5) * 1.6;
-    if (gA > 0) { const ex = x - gx, ey = y - gy, g = 1 - (ex * ex + ey * ey) * gInv; if (g > 0) v += gA * g * g; }
+    // 中间一团带纹理的亮，四周跟着清一点（墨都聚过去了）
+    if (ink) v += ia * (g * (.5 + 1.25 * (n3 * .7 + n1 * .3 - .5)) - .14 * (1 - g));
+    if (gA > 0) { const ex = X[k] - gx, ey = Y[k] - gy, gg = 1 - (ex * ex + ey * ey) * gInv; if (gg > 0) v += gA * gg * gg; }
     lq32[idx[k]] = LUT[v <= 0 ? 0 : v >= 1 ? 255 : (v * 255) | 0];
   }
   lqx.putImageData(lqImg, 0, 0);
@@ -498,8 +527,44 @@ function blurCanvas(src, radius) {
   return out;
 }
 
-let sprites = null;
-function buildSprite(ans, angRad) {
+let sprites = null, inkLay = null;
+function buildSprite(ans, angRad) { if (INK()) buildInkSprite(ans, angRad); else buildTriSprite(ans, angRad); }
+
+// 墨聚成字的排版：没有三角框着，字就在液体正中；24 号放不下再 22、20，最多 3 行，一行不超过 280 像素（跟真机一样，
+// 两边给字自带的那圈光留地方），
+// 同样行数里挑最宽那行最窄的断法
+function layoutInk(text, lang, g) {
+  const toks = lang === 'zh' ? Array.from(text) : text.split(/\s+/), join = lang === 'zh' ? '' : ' ', maxW = 280;
+  let last = null;
+  for (const size of [24, 22, 20]) {
+    g.font = `${size}px ${FONT}`;
+    const lh = Math.round(size * 1.36);
+    for (let n = 1; n <= Math.min(3, toks.length); n++) {
+      let best = null;
+      for (const br of splits(toks.length, n)) {
+        const cut = [0].concat(br, [toks.length]), lines = [];
+        let w = 0;
+        for (let i = 0; i < n; i++) { const ln = toks.slice(cut[i], cut[i + 1]).join(join); lines.push(ln); w = Math.max(w, g.measureText(ln).width); }
+        if (!best || w < best.w) best = { lines: lines, w: w };
+      }
+      last = { size: size, lh: lh, y0: -(n - 1) * lh / 2, lines: best.lines, w: best.w, fit: best.w <= maxW };
+      if (last.fit) return last;
+    }
+  }
+  return last;
+}
+// 墨聚成字的字图：一种颜色（真机上是一张 A8 遮罩配 ink 色），自带一圈淡淡的光；同样预先算四档模糊，最糊那档就是一团有字形的亮
+function buildInkSprite(ans, angRad) {
+  const c = mk(SPR), g = c.getContext('2d');
+  const lay = layoutInk(ans[P.lang], P.lang, g);
+  g.translate(SPR / 2, SPR / 2); g.rotate(angRad);
+  g.font = `${lay.size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = rgb(TH.ink, .5); g.shadowBlur = 14; g.fillStyle = rgb(TH.ink);
+  lay.lines.forEach((ln, i) => g.fillText(ln, 0, lay.y0 + i * lay.lh));
+  sprites = [c, blurCanvas(c, 1.5), blurCanvas(c, 4), blurCanvas(c, 9)];
+  inkLay = lay;
+}
+function buildTriSprite(ans, angRad) {
   const c = mk(SPR), g = c.getContext('2d'), pal = PALETTES[P.palette];
   g.translate(SPR / 2, SPR / 2); g.rotate(angRad);
   triPath(g, 0, 0, RC, 0, CORNER);
@@ -521,7 +586,7 @@ function buildSprite(ans, angRad) {
 }
 
 const T = { mode: 'none', phase: '', t: 0, s: 1, sc: 1, ang: 0, ang0: 0, angF: 0, x: 0, y: 0, p0x: 0, p0y: 0, dvx: 0, dvy: 0,
-  vecA: 0, sprA: 0, blur: 3, bump: 0, follow: .9, sinkDur: 1, from: null };
+  vecA: 0, sprA: 0, blur: 3, bump: 0, follow: .9, sinkDur: 1, from: null, dir: 1, sw0: 0, pu0: 0, mi0: 0 };
 const riseTotal = () => P.tShadow + P.tAscend + P.tFocus + CONTACT;
 function angFinal() { return P.orient === 'flat' ? (P.holder - 180) * Math.PI / 180 : 0; }
 
@@ -533,10 +598,54 @@ function startRise() {
   T.p0x = Math.cos(a) * r; T.p0y = Math.sin(a) * r;
   const b = Math.random() * TAU; T.dvx = Math.cos(b) * 9; T.dvy = Math.sin(b) * 9;
   T.blur = 3; T.sprA = 0; T.vecA = 0; T.bump = 0;
+  // 墨往哪边转（还在转着就接着往那边转）；上一次没散完的转、收、露出多少接着来，不跳
+  T.dir = IK.mix > .01 && Math.abs(IK.swirl) > .05 ? Math.sign(IK.swirl) : Math.random() < .5 ? -1 : 1;
+  T.sw0 = IK.swirl; T.pu0 = IK.pull; T.mi0 = IK.mix;
   setState('rise');
-  shimmerStart(P.tShadow + P.tAscend + P.tFocus);
+  if (INK()) inkSound(P.tShadow + P.tAscend, P.tFocus);
+  else shimmerStart(P.tShadow + P.tAscend + P.tFocus);
+}
+// 墨聚成字：聚拢（暗影那段）→ 聚浓（上浮那段）→ 凝成字（显字）→ 定住（贴住）。
+// IK 是液体里那团墨；字图只平移、换模糊档、变透明（真机上字图每帧不缩放、不转），「聚」全靠液体自己。
+function inkRiseCompute() {
+  const d1 = P.tShadow, d2 = P.tAscend, d3 = P.tFocus, t = T.t, dir = T.dir;
+  const ex = T.p0x + T.dvx, ey = T.p0y + T.dvy;
+  let ph;
+  T.sc = 1; T.ang = T.angF; T.vecA = 0; T.bump = 0;
+  if (t < d1) {
+    // 聚拢：偏在一边的地方，墨从四周往里流、慢慢打旋，中间渐渐亮起一团
+    // 一开始就要看得出在动（这段只有 0.7 秒，前半段看不出东西就是白等）
+    ph = 'shadow'; const u = t / d1, e = E_.inOut(u), eo = E_.out(u);
+    IK.a = .34 * eo; IK.sig = lerp(175, 125, e); IK.pull = lerp(T.pu0, .45, e); IK.swirl = T.sw0 + dir * 1.1 * e; IK.mix = lerp(T.mi0, 1, e);
+    T.x = T.p0x + T.dvx * u; T.y = T.p0y + T.dvy * u;
+    T.sprA = 0; T.blur = 3; T.s = lerp(1, .72, e);
+  } else if (t < d1 + d2) {
+    // 聚浓：越收越紧、越转越快，漂到正中；后半段那团亮里隐约有了字的轮廓（最糊那档，淡淡的）
+    ph = 'ascend'; const u = (t - d1) / d2, e = E_.inOut(u), eo = E_.out(u);
+    IK.a = lerp(.34, .46, e); IK.sig = lerp(125, 80, e); IK.pull = lerp(.45, .95, eo); IK.swirl = T.sw0 + dir * lerp(1.1, 2.6, eo); IK.mix = 1;
+    T.x = lerp(ex, 0, eo); T.y = lerp(ey, 0, eo);
+    T.sprA = .3 * E_.in(clamp((u - .4) / .6, 0, 1)); T.blur = 3; T.s = lerp(.72, .2, e);
+  } else if (t < d1 + d2 + d3) {
+    // 凝成字：字从那团里由糊变清，那团亮退成字后面一圈柔光
+    ph = 'focus'; const u = (t - d1 - d2) / d3, eo = E_.out(u);
+    IK.a = lerp(.46, .17, E_.inOut(u)); IK.sig = lerp(80, 118, eo); IK.pull = .95; IK.swirl = T.sw0 + dir * lerp(2.6, 3, eo);
+    T.x = 0; T.y = 0;
+    T.sprA = lerp(.3, 1, clamp(u / .45, 0, 1)); T.blur = 3 * (1 - E_.inOut(Math.pow(u, 1.25))); T.s = lerp(.2, 0, u);
+  } else if (t < d1 + d2 + d3 + CONTACT) {
+    ph = 'contact';
+    IK.a = .17; IK.sig = 118; T.sprA = 1; T.blur = 0; T.s = 0;
+  } else {
+    T.mode = 'shown'; T.phase = 'shown'; T.s = 0; T.sprA = 1; T.blur = 0;
+    lastTotal = quietDur + riseTotal();
+    setState('shown');
+    return;
+  }
+  if (ph === 'contact' && T.phase !== 'contact') onContact();
+  T.phase = ph;
+  T.follow = lerp(.3, .9, T.s);
 }
 function riseCompute() {
+  if (INK()) { inkRiseCompute(); return; }
   const d1 = P.tShadow, d2 = P.tAscend, d3 = P.tFocus, t = T.t;
   let ph;
   if (t < d1) {
@@ -571,11 +680,23 @@ function riseCompute() {
 }
 function startSink(dur) {
   if (T.mode === 'none') return;
-  T.from = { s: T.s, sc: T.sc, sprA: T.sprA, vecA: T.vecA, blur: T.blur, x: T.x, y: T.y };
+  T.from = { s: T.s, sc: T.sc, sprA: T.sprA, vecA: T.vecA, blur: T.blur, x: T.x, y: T.y, a: IK.a, sig: IK.sig, pull: IK.pull, swirl: IK.swirl, mix: IK.mix };
   T.mode = 'sink'; T.t = 0; T.sinkDur = dur; T.bump = 0;
-  shimmerStop(true);
+  if (INK()) { inkSoundStop(dur < .5); sfxDisperse(dur); }
+  else shimmerStop(true);
+}
+// 散开：字糊掉、淡掉；墨松开（纹理往外流）、摊开，一边还接着转；收过转过的纹理淡回平常的液体，淡完了才归零
+function inkSinkCompute() {
+  const u = clamp(T.t / T.sinkDur, 0, 1), f = T.from, e = E_.out(u);
+  T.sprA = f.sprA * (1 - e); T.blur = lerp(f.blur, 3, e);
+  IK.a = f.a * (1 - E_.inOut(u)); IK.sig = lerp(f.sig, 200, e); IK.pull = f.pull * (1 - e); IK.swirl = f.swirl + T.dir * 1.2 * e;
+  IK.mix = f.mix * (1 - E_.inOut(u));
+  T.s = lerp(f.s, 1, E_.in(u)); T.x = f.x; T.y = f.y;
+  T.follow = lerp(.3, .9, T.s);
+  if (u >= 1) { T.mode = 'none'; IK.a = IK.pull = IK.swirl = IK.mix = 0; }
 }
 function sinkCompute() {
+  if (INK()) { inkSinkCompute(); return; }
   const u = clamp(T.t / T.sinkDur, 0, 1), f = T.from;
   T.s = lerp(f.s, 1, E_.in(u)); T.sprA = f.sprA * (1 - E_.out(u)); T.vecA = f.vecA * (1 - u);
   T.blur = lerp(f.blur, 3, E_.out(u)); T.sc = lerp(f.sc, .8, u);
@@ -584,6 +705,18 @@ function sinkCompute() {
   if (u >= 1) T.mode = 'none';
 }
 function onContact() {
+  if (INK()) {
+    // 定住：没有「咚」（墨没撞玻璃），一个小气泡声接答案的铃音；振动照旧；光一闪，字的四周冒几个小气泡
+    sfxDrop(); sfxTone(current ? current.tone : 'yes', .07);
+    hapticFlash();
+    G.pulse = 1;
+    const hw = (inkLay ? inkLay.w / 2 : 60) + 12, hh = (inkLay ? inkLay.lines.length * inkLay.lh / 2 : 16) + 8;
+    const c = Math.cos(T.angF), s = Math.sin(T.angF);
+    for (const [x, y] of [[-hw, rand(-hh, hh)], [hw, rand(-hh, hh)], [rand(-hw, hw), -hh], [rand(-hw, hw), hh]])
+      spawnBubble(x * c - y * s, x * s + y * c, rand(1.4, 2.6));
+    const a = Math.random() * TAU; L.vx += Math.cos(a) * 20; L.vy += Math.sin(a) * 20;
+    return;
+  }
   sfxPop(); sfxTone(current ? current.tone : 'yes', .07);
   hapticFlash();
   G.pulse = 1;
@@ -635,7 +768,7 @@ function onTap() {
   impulse(170); sfxGlug(.6);
   if (state === 'idle' || state === 'shown' || state === 'sinking') {
     if (T.mode !== 'none') startSink(.5);
-    enterQuiet(rand(.9, 1.3));
+    enterQuiet(rand(.5, .8));  // 跟真机 tap_quiet 一样
   }
 }
 function onKey() {
@@ -647,9 +780,9 @@ function onKey() {
   Q = null; churnT = 0;
   setState('sinking');
 }
-function faceDown() { setState('dark'); T.mode = 'none'; Q = null; churnT = 0; stopAllSound(); }
+function faceDown() { setState('dark'); T.mode = 'none'; IK.a = IK.pull = IK.swirl = IK.mix = 0; Q = null; churnT = 0; stopAllSound(); }
 function faceUp() { setState('idle'); enterQuiet(.4); }
-function relaunch() { T.mode = 'none'; Q = null; churnT = 0; asked = false; hintShort = false; setState('idle'); shimmerStop(true); }
+function relaunch() { T.mode = 'none'; IK.a = IK.pull = IK.swirl = IK.mix = 0; Q = null; churnT = 0; asked = false; hintShort = false; setState('idle'); shimmerStop(true); }
 function askWithQuestion(text) {
   audioInit();
   T.mode = 'none'; churnT = 0; shimmerStop(true);
@@ -741,6 +874,7 @@ function step(dt, now) {
   F1.x += 3.2 * dt; F1.y += 1.2 * dt;
   F2.x += (-2.2 - L.vy * 1.1 + E * 70 * Math.cos(tnow * 2.3)) * dt;
   F2.y += (1.6 + L.vx * 1.1 + E * 70 * Math.sin(tnow * 1.7)) * dt;
+  F3.x += -2.6 * dt; F3.y += 1.9 * dt;
 
   // 颗粒
   for (const p of parts) {
@@ -777,7 +911,14 @@ function step(dt, now) {
   if (T.mode === 'rise') { T.t += dt; riseCompute(); }
   else if (T.mode === 'sink') { T.t += dt; sinkCompute(); }
   let gA = 0;
-  if (T.mode === 'rise') gA = .17 * (1 - T.s); else if (T.mode === 'shown') gA = .15; else if (T.mode === 'sink') gA = .15 * (1 - T.s);
+  if (INK()) {
+    // 墨聚成字没有三角后面那片光，光就是那团墨；答案在屏上时墨慢慢转、慢慢呼吸
+    if (T.mode === 'shown') { if (Math.abs(IK.swirl) < 6) IK.swirl += T.dir * .12 * dt; IK.a = .17 * (1 + .1 * Math.sin(stateT * TAU / 3.4)); }
+    IK.x = T.x + L.dx * T.follow; IK.y = T.y + L.dy * T.follow;
+  } else {
+    IK.a = IK.pull = IK.swirl = IK.mix = 0;
+    if (T.mode === 'rise') gA = .17 * (1 - T.s); else if (T.mode === 'shown') gA = .15; else if (T.mode === 'sink') gA = .15 * (1 - T.s);
+  }
   G.pulse *= Math.exp(-dt / .4);
   G.amount = gA + G.pulse * .2;
   G.x = T.x + L.dx * T.follow; G.y = T.y + L.dy * T.follow;
@@ -807,13 +948,10 @@ function step(dt, now) {
   if (kick2 > 0) { kick2 -= dt; if (kick2 <= 0) L.vx -= 160; }
   if (inviteHush > 0) inviteHush -= dt;
 
-  // 声音
-  if (AU.ac && AU.slosh) {
-    const on = P.sound && state !== 'dark' && state !== 'off';
-    const Ea = Math.max(E, clamp(lspE / 240, 0, 1) * .6);
-    const tt = AU.ac.currentTime;
-    AU.slosh.gain.setTargetAtTime(on ? .5 * Math.pow(Ea, 1.4) : 0, tt, .05);
-    AU.sloshBP.frequency.setTargetAtTime(380 + 1500 * clamp(lsp / 240, 0, 1), tt, .05);
+  // 声音：跟真机 ui.c 一样，每帧把摇的力度和液体流速发给合成，冒泡、水声在合成里算；招呼你摇的那一下不出声
+  if (AU.snd) {
+    const on = P.sound && state !== 'dark' && state !== 'off', hush = inviteHush > 0;
+    AU.snd.post(C_SLOSH, on && !hush ? E : 0, on && !hush ? lsp : 0);
     if (on && lspE > 70 && L.vx * lastLv[0] + L.vy * lastLv[1] < 0 && tnow - lastGlug > .11) { sfxGlug(clamp(lsp / 260, .2, 1)); lastGlug = tnow; }
   }
   lastLv = [L.vx, L.vy];
@@ -850,6 +988,14 @@ function drawTri() {
     draw(sprites[i], A * (1 - f)); draw(sprites[i + 1], A * f);
     ctx.globalAlpha = 1;
   }
+}
+function drawInk() {
+  if (T.sprA <= .002 || !sprites) return;
+  const x = CX + T.x + L.dx * T.follow, y = CY + T.y + L.dy * T.follow;
+  const A = T.sprA, b = clamp(T.blur, 0, 3), i = Math.min(2, Math.floor(b)), f = b - i;
+  const draw = (img, a) => { if (a <= .002) return; ctx.globalAlpha = a; ctx.drawImage(img, x - SPR / 2, y - SPR / 2); };
+  draw(sprites[i], A * (1 - f)); draw(sprites[i + 1], A * f);
+  ctx.globalAlpha = 1;
 }
 function drawBubbles() {
   ctx.lineWidth = 1;
@@ -907,7 +1053,7 @@ function draw() {
   ctx.drawImage(lq, 0, 0, LW, LW, 0, 0, W, W);
   const on = T.mode !== 'none', depth = on ? T.s : -1;
   drawParticles(false, depth);
-  if (on) { drawTri(); drawParticles(true, depth); }
+  if (on) { if (INK()) drawInk(); else drawTri(); drawParticles(true, depth); }
   drawBubbles();
   drawText();
   ctx.restore();
@@ -922,6 +1068,17 @@ const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-mo
 const ORDER = ['stir', 'quiet', 'shadow', 'ascend', 'focus', 'contact', 'shown'];
 const STATUS = { idle: '空着，等你想个问题', stir: '在摇', quiet: '停手了，等它静下来', shadow: '深处有个影子', ascend: '往上浮，慢慢转正',
   focus: '字慢慢清楚', contact: '贴住玻璃', shown: '答案', sinking: '沉下去', dark: '扣着放：熄屏、静音', off: '息屏了：点屏幕或按侧键亮起', question: '带着问题打开' };
+const STATUS_INK = { shadow: '墨往中间聚', ascend: '越聚越浓', focus: '凝成字', contact: '定住', sinking: '散开' };
+// 两种样子各自的叫法：时间线上的阶段名、浮出那几个滑块
+const NAMES = {
+  tri: { shadow: '暗影', ascend: '上浮', focus: '显字', contact: '贴住', tShadow: '暗影', tAscend: '上浮、转正', tFocus: '显字' },
+  ink: { shadow: '聚拢', ascend: '聚浓', focus: '凝成字', contact: '定住', tShadow: '聚拢', tAscend: '聚浓', tFocus: '凝成字' }
+};
+function updateNames() {
+  const nm = NAMES[INK() ? 'ink' : 'tri'];
+  for (const li of phasesEl.children) if (nm[li.dataset.p]) li.textContent = nm[li.dataset.p];
+  document.querySelectorAll('[data-lbl]').forEach(el => { el.textContent = nm[el.dataset.lbl]; });
+}
 let lastPhase = null, lastStatus = '', lastClock = '';
 function updateUI() {
   const scale = canvas.getBoundingClientRect().width / W || 1;
@@ -936,7 +1093,8 @@ function updateUI() {
     }
     lastPhase = ph;
   }
-  const st = STATUS[state === 'rise' ? T.phase : state] || '';
+  const key = state === 'rise' ? T.phase : state;
+  const st = (INK() && STATUS_INK[key]) || STATUS[key] || '';
   if (st !== lastStatus) { statusEl.textContent = st; lastStatus = st; }
   let frac = 0, clk = '';
   const total = quietDur + riseTotal();
@@ -960,25 +1118,203 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// ---------- 声音（全部合成） ----------
-const AU = { ac: null, master: null, hp: null, lp: null, noise: null, slosh: null, sloshBP: null, shim: null };
+// ---------- 声音：真机 main/sound_dsp.c 一行行搬过来（同样的合成、同样的数；能开 24 kHz 就开 24 kHz，5 毫秒一块）----------
+// 墨聚成字多了三样，真机还没有，定了再照这里搬回 C（只用真机现有的零件：带通噪声、正弦、小气泡）：
+//  - ink：一团打着旋的气声慢慢涌起来，越聚越窄、越低；凝成字那段窄成一个音（C5，就是三角那段泛音的音），字清楚时只剩这个音，
+//    之后轻轻地留着，直到散开
+//  - drop：定住那一下没有「咚」（墨没撞玻璃），只一个小气泡，接答案的铃音
+//  - disperse：散开，一口往外散、越来越亮的气声，带几个四散的小气泡；那个音同时松开
+/* SND-BEGIN */
+const C_SLOSH = 1, C_SHIM = 2, C_SHIM_STOP = 3, C_POP = 4, C_TONE = 5, C_PIP = 6, C_GLUG = 7, C_SILENCE = 8, C_GAIN = 9,
+  C_INK = 10, C_INK_STOP = 11, C_DROP = 12, C_DISPERSE = 13;
+const SND_YES = 0, SND_MAYBE = 1, SND_NO = 2;
+function makeSnd(rate, seed) {
+  const TWO_PI = 6.2831853, NV = 24, dt = 1 / rate;
+  const clampf = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+  const easeInOut = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) * (-2 * t + 2) / 2;
+  const bq = () => ({ b0: 0, b1: 0, b2: 0, a1: 0, a2: 0, z1: 0, z2: 0 });
+  // RBJ 带通（峰值 0 dB）或高通。只改系数，不动状态，扫频时不咔哒。
+  function bqSet(f, fc, q, hp) {
+    fc = clampf(fc, 30, rate * .45);
+    const w0 = TWO_PI * fc / rate, cw = Math.cos(w0), alpha = Math.sin(w0) / (2 * q), a0 = 1 + alpha;
+    if (hp) { f.b0 = (1 + cw) / 2 / a0; f.b1 = -(1 + cw) / a0; f.b2 = (1 + cw) / 2 / a0; }
+    else { f.b0 = alpha / a0; f.b1 = 0; f.b2 = -alpha / a0; }
+    f.a1 = -2 * cw / a0; f.a2 = (1 - alpha) / a0;
+  }
+  function bqRun(f, x) { const y = f.b0 * x + f.z1; f.z1 = f.b1 * x - f.a1 * y + f.z2; f.z2 = f.b2 * x - f.a2 * y; return y; }
+  const s = {
+    rng: (seed >>> 0) || 0x9E3779B9, master: 1, q: [],
+    sloshBq: bq(), sloshGain: 0, sloshTarget: 0, sloshFc: 600, sloshSmooth: 1 - Math.exp(-dt / .05), bubbleRate: 0, bubbleAmp: 0,
+    shimOn: false, shimT: 0, shimDur: 1, shimGain: 0, shimRelease: Math.exp(-dt / .09), shimP1: 0, shimP2: 0, shimBq: bq(),
+    inkOn: false, inkT: 0, inkG: 1, inkF: 1, inkLfo: 0, inkBq: bq(), inkNg: 0, inkNgT: 0, inkTg: 0, inkTgT: 0, inkP1: 0, inkP2: 0,
+    inkSmooth: 1 - Math.exp(-dt / .03), inkRelease: Math.exp(-dt / .3),
+    v: [], pipGap: 1
+  };
+  for (let i = 0; i < NV; i++) s.v.push({ kind: 0, t: 0, f: 0, f1: 0, ratio: 1, glide: 0, peak: 0, dur: 0, k: 0, att: 0, q: 1, phase: 0, bq: bq() });
+  bqSet(s.sloshBq, 600, .9, false); bqSet(s.shimBq, 900, 1.3, false); bqSet(s.inkBq, 1500, .8, false);
+  function next() { let x = s.rng; x = (x ^ (x << 13)) >>> 0; x = (x ^ (x >>> 17)) >>> 0; x = (x ^ (x << 5)) >>> 0; return (s.rng = x); }
+  const noise = () => (next() | 0) / 2147483648;
+  const rnd = (lo, hi) => lo + (hi - lo) * (next() >>> 8) / 16777216;
+  // 一个声部：kind（1 正弦扫频，2 带通噪声，3 高通噪声），f0 → f1 用 glide 秒（指数），att 秒升到 peak，dur 秒里衰减完，delay 秒以后开始
+  function startAtt(kind, f0, f1, glide, peak, dur, q, delay, att) {
+    let v = null;
+    for (const w of s.v) if (!w.kind) { v = w; break; }
+    if (!v || peak <= 0 || dur <= att + .002) return;
+    v.kind = kind; v.t = -delay; v.f = f0; v.f1 = f1; v.glide = glide; v.peak = peak; v.dur = dur; v.q = q; v.att = att; v.phase = 0;
+    v.ratio = glide > 0 && f0 > 0 ? Math.pow(f1 / f0, dt / glide) : 1;
+    v.k = Math.log(peak / 1e-4) / (dur - att);
+    v.bq.z1 = v.bq.z2 = 0;
+    if (kind !== 1) bqSet(v.bq, f0, q, kind === 3);
+  }
+  const start = (kind, f0, f1, glide, peak, dur, q, delay) => startAtt(kind, f0, f1, glide, peak, dur, q, delay, .008);
+  function bubble(amp) {
+    const u = rnd(0, 1), f0 = 380 + 920 * u * u, dur = rnd(.018, .06);
+    startAtt(1, f0, f0 * rnd(1.25, 1.9), dur, rnd(.03, .11) * amp, dur, 0, 0, .002);
+  }
+  const PART = [[1, .16, 1.6], [2.76, .045, .7], [5.4, .018, .35]];
+  function bell(f, delay, glide) { for (const [m, a, d] of PART) { const fp = f * m; start(1, fp, fp * glide, glide !== 1 ? .45 : 0, a, d, 0, delay); } }
+  function apply(c) {
+    const a = c[1], b = c[2];
+    switch (c[0]) {
+      case C_SLOSH: {
+        const speed = clampf(b / 240, 0, 1), e = clampf(a > speed * .6 ? a : speed * .6, 0, 1);
+        s.bubbleRate = e > .02 ? 70 * Math.pow(e, 1.2) : 0; s.bubbleAmp = .4 + .6 * e;
+        s.sloshTarget = .12 * Math.pow(e, 1.4); s.sloshFc = 300 + 900 * speed;
+        break;
+      }
+      case C_SHIM: s.shimOn = true; s.shimT = 0; s.shimDur = a > .2 ? a : .2; break;
+      case C_SHIM_STOP: s.shimOn = false; s.shimRelease = Math.exp(-dt / (a > .5 ? .02 : .09)); break;
+      case C_POP: startAtt(1, 640, 360, .05, .22, .14, 0, 0, .003); startAtt(1, 900, 1500, .05, .05, .05, 0, .02, .002); break;
+      case C_TONE:
+        if (a === SND_YES) { bell(659.25, b, 1); bell(987.77, b + .16, 1); } else if (a === SND_MAYBE) bell(880, b, 1); else bell(880, b, .84);
+        break;
+      case C_PIP: if (s.pipGap >= .06) { s.pipGap = 0; start(1, 1800, 2700, .03, .035, .06, 0, 0); } break;
+      case C_GLUG: { const f0 = rnd(260, 420); startAtt(1, f0, f0 * rnd(1.6, 2.2), .07, .2 * clampf(a, 0, 1), .09, 0, 0, .004); break; }
+      case C_SILENCE:
+        for (const v of s.v) v.kind = 0;
+        s.shimOn = false; s.shimGain = 0; s.sloshTarget = 0; s.sloshGain = 0; s.bubbleRate = 0;
+        s.inkOn = false; s.inkNg = 0; s.inkTg = 0;
+        break;
+      case C_GAIN: s.master = clampf(a, 0, 1); break;
+      // ---- 墨聚成字（真机还没有）
+      case C_INK: s.inkOn = true; s.inkT = 0; s.inkG = a > .2 ? a : .2; s.inkF = b > .1 ? b : .1; s.inkLfo = 0; break;
+      case C_INK_STOP: s.inkOn = false; s.inkRelease = Math.exp(-dt / (a > .5 ? .03 : .3)); break;
+      case C_DROP: startAtt(1, 900, 1500, .05, .05, .05, 0, 0, .002); break;
+      case C_DISPERSE: {
+        const d = clampf(a, .3, 2.4);
+        startAtt(2, 650, 2600, d * .8, .09, d, 1.4, 0, Math.min(.08, d * .25));
+        const nb = 3 + next() % 3;
+        for (let i = 0; i < nb; i++) {
+          const f0 = rnd(700, 1400), du = rnd(.025, .05);
+          startAtt(1, f0, f0 * rnd(1.3, 1.8), du, rnd(.025, .05), du, 0, rnd(0, d * .6), .002);
+        }
+        break;
+      }
+    }
+  }
+  // 墨的那层，每块算一次：聚拢那段带通从 1500 Hz、很宽（Q 0.8）收到 700 Hz、Q 3，频率跟着一个越转越快的旋（1.2 → 3 Hz，±14%）晃；
+  // 凝成字那段收到 C5、Q 45，气声淡下去、正弦（C5 + G5，跟泛音一样的揉音）升上来；之后只留很轻的一点那个音。
+  // 气声按要的响度（均方根）换算增益：带通越窄，同样的增益越小声。
+  function inkBlock(block) {
+    if (!s.inkOn) return;
+    const t = s.inkT, G = s.inkG, F = s.inkF;
+    let fc, q, rms, tone, depth, lr;
+    if (t < G) {
+      const u = t / G, e = easeInOut(u);
+      fc = 1500 * Math.pow(700 / 1500, e); q = .8 * Math.pow(3 / .8, e);
+      // 一开始就听得到（画面上墨一开始就在动），后面接着涌：前面快、后面再往上推一把
+      rms = .012 * (.55 * (1 - (1 - u) * (1 - u) * (1 - u)) + .45 * u * u); tone = 0; depth = .14; lr = 1.2 + 1.8 * u;
+    } else if (t < G + F) {
+      const u = (t - G) / F, eo = 1 - (1 - u) * (1 - u) * (1 - u);
+      fc = 700 * Math.pow(523.25 / 700, eo); q = 3 * Math.pow(15, Math.pow(u, 1.2)); rms = .012 * Math.pow(1 - u, 1.5);
+      tone = .03 * u * u; depth = .14 * (1 - u) * (1 - u); lr = 3;
+    } else {
+      const w = t - G - F;
+      fc = 523.25; q = 45; rms = 0; tone = .012 + .018 * Math.exp(-w / 1.2); depth = 0; lr = 3;
+    }
+    s.inkLfo += TWO_PI * lr * block;
+    if (s.inkLfo > TWO_PI) s.inkLfo -= TWO_PI;
+    const f = fc * (1 + depth * Math.sin(s.inkLfo));
+    bqSet(s.inkBq, f, q, false);
+    s.inkNgT = rms / (.577 * Math.sqrt(1.57 * (f / q) / (rate / 2)));
+    s.inkTgT = tone;
+  }
+  function render(out, off, n) {
+    while (s.q.length) apply(s.q.shift());
+    const block = n * dt;
+    bqSet(s.sloshBq, s.sloshFc, .9, false);
+    if (s.shimOn || s.shimGain > 1e-5) { const u = clampf(s.shimT / s.shimDur, 0, 1); bqSet(s.shimBq, 900 * Math.pow(2800 / 900, u), 1.3, false); }
+    inkBlock(block);
+    for (const v of s.v) if (v.kind === 2 && v.t >= 0) bqSet(v.bq, v.f, v.q, false);
+    s.pipGap += block;
+    for (let p = s.bubbleRate * block; p > 0; p -= 1) if (p >= 1 || rnd(0, 1) < p) bubble(s.bubbleAmp);
+    for (let k = 0; k < n; k++) {
+      const nz = noise();
+      let y = 0;
+      s.sloshGain += (s.sloshTarget - s.sloshGain) * s.sloshSmooth;
+      if (s.sloshGain > 1e-5) y += bqRun(s.sloshBq, nz) * s.sloshGain;
+      if (s.shimOn) { const u = clampf(s.shimT / s.shimDur, 0, 1); s.shimGain = .03 * Math.exp(-6.2146 * (1 - u)); s.shimT += dt; }
+      else s.shimGain *= s.shimRelease;
+      if (s.shimGain > 1e-5) {
+        const vib = 3 * Math.sin(TWO_PI * 3.2 * s.shimT);
+        s.shimP1 += TWO_PI * (523.25 + vib) * dt; s.shimP2 += TWO_PI * (783.99 + vib * 1.5) * dt;
+        if (s.shimP1 > TWO_PI) s.shimP1 -= TWO_PI;
+        if (s.shimP2 > TWO_PI) s.shimP2 -= TWO_PI;
+        y += s.shimGain * (.8 * Math.sin(s.shimP1) + .4 * Math.sin(s.shimP2) + 1.1 * bqRun(s.shimBq, nz));
+      }
+      if (s.inkOn) { s.inkNg += (s.inkNgT - s.inkNg) * s.inkSmooth; s.inkTg += (s.inkTgT - s.inkTg) * s.inkSmooth; s.inkT += dt; }
+      else { s.inkNg *= s.inkRelease; s.inkTg *= s.inkRelease; }
+      if (s.inkNg > 1e-6 || s.inkTg > 1e-6) {
+        const vib = 3 * Math.sin(TWO_PI * 3.2 * s.inkT);
+        s.inkP1 += TWO_PI * (523.25 + vib) * dt; s.inkP2 += TWO_PI * (783.99 + vib * 1.5) * dt;
+        if (s.inkP1 > TWO_PI) s.inkP1 -= TWO_PI;
+        if (s.inkP2 > TWO_PI) s.inkP2 -= TWO_PI;
+        y += bqRun(s.inkBq, nz) * s.inkNg + s.inkTg * (.8 * Math.sin(s.inkP1) + .4 * Math.sin(s.inkP2));
+      }
+      for (const v of s.v) {
+        if (!v.kind) continue;
+        if (v.t < 0) { v.t += dt; continue; }
+        const a = v.t < v.att ? v.peak * v.t / v.att : v.peak * Math.exp(-v.k * (v.t - v.att));
+        if (v.kind === 1) { v.phase += TWO_PI * v.f * dt; if (v.phase > TWO_PI) v.phase -= TWO_PI; y += a * Math.sin(v.phase); }
+        else y += a * bqRun(v.bq, nz);
+        if (v.t < v.glide) v.f *= v.ratio;
+        v.t += dt;
+        if (v.t >= v.dur) v.kind = 0;
+      }
+      y *= s.master;
+      out[off + k] = y > .95 ? .95 : y < -.95 ? -.95 : y;
+    }
+  }
+  function idle() {
+    if (s.q.length || s.shimOn || s.shimGain > 1e-4 || s.sloshGain > 1e-4 || s.sloshTarget > 0 || s.bubbleRate > 0 || s.inkOn || s.inkTg > 1e-4 || s.inkNg > 1e-4) return false;
+    for (const v of s.v) if (v.kind) return false;
+    return true;
+  }
+  return { post: (type, a, b) => { s.q.push([type, a || 0, b || 0]); }, render: render, idle: idle };
+}
+/* SND-END */
+
+const AU = { ac: null, master: null, hp: null, lp: null, proc: null, snd: null };
 function audioInit() {
   if (!P.sound) return;
   if (AU.ac) { if (AU.ac.state === 'suspended') AU.ac.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
-  const ac = AU.ac = new AC();
+  let ac;
+  try { ac = new AC({ sampleRate: 24000 }); } catch (e) { ac = new AC(); }  // 真机是 24 kHz；开不了就用浏览器的
+  AU.ac = ac;
+  AU.snd = makeSnd(ac.sampleRate, 12345);
   AU.master = ac.createGain(); AU.master.gain.value = P.volume;
   AU.hp = ac.createBiquadFilter(); AU.hp.type = 'highpass'; AU.hp.frequency.value = 220; AU.hp.Q.value = .7;
   AU.lp = ac.createBiquadFilter(); AU.lp.type = 'lowpass'; AU.lp.frequency.value = 7500;
   routeSpeaker();
-  const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-  AU.noise = buf;
-  const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
-  AU.sloshBP = ac.createBiquadFilter(); AU.sloshBP.type = 'bandpass'; AU.sloshBP.frequency.value = 600; AU.sloshBP.Q.value = .9;
-  AU.slosh = ac.createGain(); AU.slosh.gain.value = 0;
-  src.connect(AU.sloshBP); AU.sloshBP.connect(AU.slosh); AU.slosh.connect(AU.master); src.start();
+  const blk = Math.max(16, Math.round(ac.sampleRate * .005));
+  AU.proc = ac.createScriptProcessor(512, 1, 1);
+  AU.proc.onaudioprocess = e => {
+    const out = e.outputBuffer.getChannelData(0);
+    for (let o = 0; o < out.length; o += blk) AU.snd.render(out, o, Math.min(blk, out.length - o));
+  };
+  AU.proc.connect(AU.master);
 }
 function routeSpeaker() {
   if (!AU.ac) return;
@@ -986,78 +1322,20 @@ function routeSpeaker() {
   if (P.speakerSim) { AU.master.connect(AU.hp); AU.hp.connect(AU.lp); AU.lp.connect(AU.ac.destination); }
   else AU.master.connect(AU.ac.destination);
 }
-const ready = () => AU.ac && P.sound && state !== 'dark' && state !== 'off';
-function env(g, t, peak, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + dur); }
-function bell(f, t0, glide) {
-  const ac = AU.ac, t = ac.currentTime + t0;
-  for (const [m, a, d] of [[1, .16, 1.6], [2.76, .045, .7], [5.4, .018, .35]]) {
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.frequency.setValueAtTime(f * m, t);
-    if (glide) o.frequency.exponentialRampToValueAtTime(f * m * glide, t + .45);
-    env(g, t, a, d); o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + d + .05);
-  }
-}
-function sfxTone(tone, t0) {
-  if (!ready()) return;
-  if (tone === 'yes') { bell(659.25, t0); bell(987.77, t0 + .16); }
-  else if (tone === 'maybe') bell(880, t0);
-  else bell(880, t0, .84);
-}
-function sfxPop() {
-  if (!ready()) return;
-  const ac = AU.ac, t = ac.currentTime;
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.frequency.setValueAtTime(1150, t); o.frequency.exponentialRampToValueAtTime(480, t + .07);
-  env(g, t, .22, .13); o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + .16);
-  const n = ac.createBufferSource(), hp = ac.createBiquadFilter(), ng = ac.createGain();
-  n.buffer = AU.noise; hp.type = 'highpass'; hp.frequency.value = 2200; env(ng, t, .06, .03);
-  n.connect(hp); hp.connect(ng); ng.connect(AU.master); n.start(t, Math.random()); n.stop(t + .05);
-}
-function sfxPip() {
-  if (!ready()) return;
-  const ac = AU.ac, t = ac.currentTime;
-  if (t - lastPip < .06) return; lastPip = t;
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.frequency.setValueAtTime(1800, t); o.frequency.exponentialRampToValueAtTime(2700, t + .03);
-  env(g, t, .035, .06); o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + .08);
-}
-function sfxGlug(s) {
-  if (!ready()) return;
-  const ac = AU.ac, t = ac.currentTime;
-  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
-  n.buffer = AU.noise; bp.type = 'bandpass'; bp.Q.value = 5;
-  bp.frequency.setValueAtTime(rand(650, 1100), t); bp.frequency.exponentialRampToValueAtTime(rand(400, 600), t + .09);
-  env(g, t, .22 * s, .1); n.connect(bp); bp.connect(g); g.connect(AU.master); n.start(t, Math.random()); n.stop(t + .14);
-}
-function shimmerStart(dur) {
-  if (!ready()) return;
-  shimmerStop(true);
-  const ac = AU.ac, t = ac.currentTime;
-  const g = ac.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.05, t + Math.max(.2, dur)); g.connect(AU.master);
-  const o1 = ac.createOscillator(), o2 = ac.createOscillator(), g2 = ac.createGain();
-  o1.frequency.value = 1046.5; o2.frequency.value = 1567.98; g2.gain.value = .5;
-  o1.connect(g); o2.connect(g2); g2.connect(g);
-  const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 4.6; lg.gain.value = 5;
-  lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
-  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain();
-  n.buffer = AU.noise; n.loop = true; bp.type = 'bandpass'; bp.Q.value = 1.3;
-  bp.frequency.setValueAtTime(900, t); bp.frequency.exponentialRampToValueAtTime(2800, t + Math.max(.2, dur));
-  ng.gain.value = .7; n.connect(bp); bp.connect(ng); ng.connect(g);
-  const srcs = [o1, o2, lfo, n]; srcs.forEach(s => s.start(t));
-  AU.shim = { g: g, srcs: srcs };
-}
-function shimmerStop(fast) {
-  const s = AU.shim; if (!s || !AU.ac) return;
-  const t = AU.ac.currentTime;
-  if (s.g.gain.cancelAndHoldAtTime) s.g.gain.cancelAndHoldAtTime(t); else s.g.gain.cancelScheduledValues(t);
-  s.g.gain.setTargetAtTime(0, t, fast ? .02 : .09);
-  s.srcs.forEach(x => { try { x.stop(t + (fast ? .12 : .6)); } catch (e) { /* 已经停了 */ } });
-  AU.shim = null;
-}
-function stopAllSound() {
-  shimmerStop(true);
-  if (AU.ac && AU.slosh) AU.slosh.gain.setTargetAtTime(0, AU.ac.currentTime, .02);
-}
+const ready = () => AU.snd && P.sound && state !== 'dark' && state !== 'off';
+const sndPost = (c, a, b) => { if (ready()) AU.snd.post(c, a, b); };
+function sfxTone(tone, t0) { sndPost(C_TONE, tone === 'yes' ? SND_YES : tone === 'maybe' ? SND_MAYBE : SND_NO, t0); }
+function sfxPop() { sndPost(C_POP); }
+function sfxPip() { sndPost(C_PIP); }
+function sfxGlug(st) { sndPost(C_GLUG, st); }
+function shimmerStart(dur) { sndPost(C_SHIM, dur); }
+// 停「浮出」的声音：三角的泛音和墨的那层都停
+function shimmerStop(fast) { if (AU.snd) { AU.snd.post(C_SHIM_STOP, fast ? 1 : 0); AU.snd.post(C_INK_STOP, fast ? 1 : 0); } }
+function inkSound(gather, focus) { sndPost(C_INK, gather, focus); }
+function inkSoundStop(fast) { if (AU.snd) AU.snd.post(C_INK_STOP, fast ? 1 : 0); }
+function sfxDrop() { sndPost(C_DROP); }
+function sfxDisperse(d) { sndPost(C_DISPERSE, d); }
+function stopAllSound() { if (AU.snd) AU.snd.post(C_SILENCE); }
 
 // ---------- 触摸：按住甩 = 摇，轻点 = 轻晃 ----------
 let PD = null;
@@ -1145,6 +1423,10 @@ function setP(k, v) {
   if (k === 'palette') { buildLUT(); rebuildCurrent(); }
   if (k === 'particles') initParticles();
   if (k === 'lang') { rebuildCurrent(); renderFitList(); syncAnswerSelect(); }
+  if (k === 'reveal') {
+    updateNames(); renderFitList();
+    if (current && T.mode !== 'none') showNow(lastIdx, P.lang); else { T.mode = 'none'; IK.a = IK.pull = IK.swirl = IK.mix = 0; shimmerStop(true); rebuildCurrent(); }
+  }
   if (k === 'orient' || k === 'holder') { updateHolder(); rebuildCurrent(); }
   if (k === 'volume' && AU.master) AU.master.gain.value = v;
   if (k === 'speakerSim') routeSpeaker();
@@ -1161,7 +1443,7 @@ document.querySelectorAll('[data-key]').forEach(el => {
 $('btnReset').addEventListener('click', () => {
   P = Object.assign({}, DEFAULTS);
   Object.keys(DEFAULTS).forEach(syncInput);
-  buildLUT(); initParticles(); updateHolder(); rebuildCurrent(); syncAnswerSelect(); renderFitList();
+  buildLUT(); initParticles(); updateHolder(); rebuildCurrent(); syncAnswerSelect(); renderFitList(); updateNames();
   if (AU.master) AU.master.gain.value = P.volume; routeSpeaker();
   updateTotals(); renderExport(); save();
 });
@@ -1180,7 +1462,7 @@ function renderFitList() {
   let bad = 0, small = 0;
   for (const lang of ['zh', 'en']) {
     ANSWERS.forEach((a, i) => {
-      const lay = layoutAnswer(a[lang], lang, measure);
+      const lay = INK() ? layoutInk(a[lang], lang, measure) : layoutAnswer(a[lang], lang, measure);
       const li = document.createElement('li'), b = document.createElement('button');
       b.type = 'button';
       const t1 = document.createElement('span'); t1.className = 'tone'; t1.textContent = (lang === 'zh' ? '中 · ' : '英 · ') + TONE[a.tone];
@@ -1193,7 +1475,8 @@ function renderFitList() {
       li.appendChild(b); ul.appendChild(li);
     });
   }
-  $('fitSum').textContent = bad ? `40 句里 ${bad} 句放不下（要改短），${small} 句缩到了 22 或 20 号` : `40 句都放得下；${small} 句缩到了 22 或 20 号。点一句直接画出来`;
+  const where = INK() ? '（墨聚成字：一行不超过 280 像素）' : '（三角里）';
+  $('fitSum').textContent = bad ? `40 句里 ${bad} 句放不下${where}（要改短），${small} 句缩到了 22 或 20 号` : `40 句都放得下${where}；${small} 句缩到了 22 或 20 号。点一句直接画出来`;
 }
 function showNow(i, lang) {
   audioInit();
@@ -1201,13 +1484,14 @@ function showNow(i, lang) {
   lastIdx = i; current = ANSWERS[i];
   const a = angFinal(); buildSprite(current, a);
   Object.assign(T, { mode: 'shown', phase: 'shown', s: 0, sc: 1, ang: a, angF: a, x: 0, y: 0, vecA: 0, sprA: 1, blur: 0, bump: 0, follow: .3 });
+  if (INK()) Object.assign(IK, { a: .17, sig: 118, pull: .95, swirl: IK.swirl || 3 * (T.dir || 1), mix: 1 });
   Q = null; churnT = 0; lastTotal = 0; shimmerStop(true);
   setState('shown');
 }
 
 // ---------- 开始 ----------
 Object.keys(DEFAULTS).forEach(syncInput);
-syncAnswerSelect();
+syncAnswerSelect(); updateNames();
 buildLUT(); initParticles(); updateHolder(); updateTotals(); renderExport();
 renderFitList();
 const allText = ANSWERS.map(a => a.zh + a.en).join('') + '想个问题，摇一摇今晚要不要吃火锅Give it a shake Ask a question, then shake';

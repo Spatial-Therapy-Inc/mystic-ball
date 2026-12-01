@@ -15,8 +15,8 @@
   "capabilities": {},
   "launch": {
     "summary": {
-      "zh": "答案球：心里想个问题，摇一摇，球里的液体慢慢澄清，一个三角缓缓浮上来，上面写着答案。也可以点一下屏幕，或者扣下再翻过来。答案是随机的，图个好玩。",
-      "en": "Mystic Ball: think of a question and give it a shake. The liquid settles and a triangle slowly floats up with your answer. You can also tap the screen, or turn it face down and back. Answers are random, just for fun."
+      "zh": "答案球：心里想个问题，摇一摇，球里的液体慢慢澄清，墨往中间聚拢，答案一点点凝成字浮现出来。也可以点一下屏幕，或者扣下再翻过来。答案是随机的，图个好玩。",
+      "en": "Mystic Ball: think of a question and give it a shake. The liquid settles, the ink swirls together, and your answer slowly forms out of it. You can also tap the screen, or turn it face down and back. Answers are random, just for fun."
     },
     "examples": {
       "zh": [
@@ -36,6 +36,20 @@
         "I can't make up my mind",
         "Give me a yes or no"
       ]
+    },
+    "params": {
+      "question": {
+        "type": "string",
+        "description": "用户想问答案球的问题原话，比如「今晚要不要吃火锅」；打开时显示在球的上方，再沉进液体里。没说具体问题就不传"
+      },
+      "reveal": {
+        "type": "string",
+        "enum": [
+          "now",
+          "wait"
+        ],
+        "description": "now：一打开就自己翻搅、浮出答案（用户已经说了问题、想直接要答案时）；wait：等用户摇（默认）"
+      }
     }
   },
   "aliases": {
@@ -65,6 +79,17 @@
       "speaker",
       "motion",
       "vibration"
+    ]
+  },
+  "privacy": {
+    "collects": [
+      {
+        "data": "usage",
+        "why": {
+          "zh": "离开时把这次问了几次、最后一个答案告诉伙伴，伙伴会念出来",
+          "en": "When you leave, tells your companion how many times you asked and the last answer, which it reads out"
+        }
+      }
     ]
   }
 }

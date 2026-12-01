@@ -3,6 +3,10 @@
 #include <math.h>
 #include <string.h>
 
+// 热循环放不放 IRAM：摸底量过，放进 IRAM 单核反而从 24.5 毫秒慢到 28.4（取数和取指令抢内部 RAM），两个核一起算
+// 也没变快。所以不放，留着这个记号以后再试。
+#define LIQ_HOT
+
 uint32_t liq_mix(uint32_t a, uint32_t b, float t) {
     uint32_t out = 0;
     for (int s = 0; s <= 16; s += 8) {
@@ -72,7 +76,7 @@ void liq_make_lut(uint16_t *lut, const uint32_t *rgb, const float *at, int n, bo
 }
 
 // 双线性取样，u、v 以纹理像素为单位，已经加过足够大的正数（取整就是向下取整）
-static inline float samp(const uint8_t *n, float u, float v) {
+static inline __attribute__((always_inline)) float samp(const uint8_t *n, float u, float v) {
     const int x0 = (int)u, y0 = (int)v;
     const float fx = u - (float)x0, fy = v - (float)y0;
     const int xa = x0 & (LIQ_NOISE - 1), xb = (x0 + 1) & (LIQ_NOISE - 1);
@@ -83,11 +87,12 @@ static inline float samp(const uint8_t *n, float u, float v) {
 
 void liq_render(const uint8_t *noise, const uint16_t *lut, const liq_frame_t *f, uint16_t *dst, int stride, int cx,
                 int cy) {
-    liq_render_rect(noise, lut, f, dst, stride, 0, 0, 1 << 30, cx, cy);
+    liq_render_rect(noise, lut, f, dst, stride, 0, 0, 1 << 29, 1 << 29, cx, cy);
 }
 
-void liq_render_rect(const uint8_t *noise, const uint16_t *lut, const liq_frame_t *f, uint16_t *dst, int stride,
-                     int x0, int y0, int y1, int cx, int cy) {
+LIQ_HOT void liq_render_rect(const uint8_t *noise, const uint16_t *lut, const liq_frame_t *f, uint16_t *dst,
+                             int stride, int x0, int y0, int w, int h, int cx, int cy) {
+    const int x1 = x0 + w, y1 = y0 + h;
     const int H = LIQ_R / 2;                               // 半分辨率的半径
     const float s1 = 1.f / 3.4f, s2 = 1.f / 1.7f;          // 两层噪声的尺度（纹理像素 / 屏幕像素）
     const float ca = cosf(.65f), sa = sinf(.65f);          // 第二层转一个角，免得两层对齐
@@ -101,8 +106,14 @@ void liq_render_rect(const uint8_t *noise, const uint16_t *lut, const liq_frame_
         const float Y = (float)(2 * hy + 1);
         const float hh = (float)H * H - ((float)hy + .5f) * ((float)hy + .5f);
         if (hh <= 0) continue;
-        const int hx_max = (int)sqrtf(hh);
-        float X = (float)(-2 * hx_max + 1);
+        const int hx_max = (int)sqrtf(hh), n_blocks = 2 * hx_max;
+        // 这一行的块从整帧的 xl 起，每块 2 像素；只算和矩形 [x0, x1) 有交的那些块
+        const int xl = cx - 2 * hx_max;
+        int i0 = 0, i1 = n_blocks;
+        if (xl < x0) i0 = (x0 - xl) / 2;
+        if (xl + 2 * n_blocks > x1) i1 = (x1 - xl + 1) / 2;
+        if (i0 >= i1) continue;
+        float X = (float)(-2 * hx_max + 1 + 2 * i0);
         // 第一层：x 每走 2 像素，u1 加 2·s1
         float u1 = (X - f->dx + f->f1x) * s1 + off;
         const float v1 = (Y - f->dy + f->f1y) * s1 + off;
@@ -113,10 +124,11 @@ void liq_render_rect(const uint8_t *noise, const uint16_t *lut, const liq_frame_
         const float du1 = 2 * s1, du2 = 2 * ca * s2, dv2 = 2 * sa * s2;
         const float baseY = .12f - .05f * Y * inv_r;
         const float eyy = (Y - f->gy) * (Y - f->gy);
-        const int xl = cx - 2 * hx_max - x0;
-        uint16_t *row0 = ra >= y0 && ra < y1 ? dst + (ra - y0) * stride + xl : NULL;
-        uint16_t *row1 = rb >= y0 && rb < y1 ? dst + (rb - y0) * stride + xl : NULL;
-        for (int i = 0; i < 2 * hx_max; i++, X += 2, u1 += du1, u2 += du2, v2 += dv2) {
+        // 两行在 dst 里的起点（下标按整帧的 x 算，所以可能是负数），和这一行在不在矩形里
+        const bool in0 = ra >= y0 && ra < y1, in1 = rb >= y0 && rb < y1;
+        const long base0 = (long)(ra - y0) * stride - x0, base1 = (long)(rb - y0) * stride - x0;
+        int px = xl + 2 * i0;
+        for (int i = i0; i < i1; i++, px += 2, X += 2, u1 += du1, u2 += du2, v2 += dv2) {
             const float n = samp(noise, u1, v1) * .62f + samp(noise, u2, v2) * .38f;
             float v = baseY + .42f * (1.f - (X * X + Y * Y) * inv_r2) + amp * (n - .5f);
             if (f->glow > 0) {
@@ -125,8 +137,15 @@ void liq_render_rect(const uint8_t *noise, const uint16_t *lut, const liq_frame_
             }
             const int k = (int)(v * 255.f);
             const uint16_t c = lut[k < 0 ? 0 : k > 255 ? 255 : k];
-            if (row0) row0[2 * i] = c, row0[2 * i + 1] = c;
-            if (row1) row1[2 * i] = c, row1[2 * i + 1] = c;
+            const bool left = px >= x0, right = px + 1 < x1;  // 块骑在矩形边上时只写里面那个像素
+            if (in0) {
+                if (left) dst[base0 + px] = c;
+                if (right) dst[base0 + px + 1] = c;
+            }
+            if (in1) {
+                if (left) dst[base1 + px] = c;
+                if (right) dst[base1 + px + 1] = c;
+            }
         }
     }
 }
@@ -195,80 +214,108 @@ void liq_paint_rim(uint16_t *dst, int stride, int x0, int y0, int w, int h, int 
     }
 }
 
-void liq_tri_rect(uint16_t *dst, int stride, int x0, int y0, int w, int h, float tx, float ty, float rc, float ang,
-                  float soft, uint32_t top, uint32_t bot, int opa, bool swap) {
-    if (opa <= 0) return;
-    if (opa > 255) opa = 255;
-    if (soft < .5f) soft = .5f;
-    const float c = cosf(ang), s = sinf(ang);
-    // 三个顶点（尖朝下），转好、挪到 (tx, ty)
-    const float lx[3] = {0, -rc * .8660254f, rc * .8660254f}, ly[3] = {rc, -rc / 2, -rc / 2};
-    float vx[3], vy[3];
-    for (int i = 0; i < 3; i++) vx[i] = tx + lx[i] * c - ly[i] * s, vy[i] = ty + lx[i] * s + ly[i] * c;
-    // 三条边：朝里的单位法线 n 和 n·P；到边的距离 d = n·X − k，在里面为正
-    float nx[3], ny[3], nk[3];
-    for (int e = 0; e < 3; e++) {
-        const int a = e, b = (e + 1) % 3, o = (e + 2) % 3;
-        float px = vy[b] - vy[a], py = -(vx[b] - vx[a]);
-        const float len = sqrtf(px * px + py * py);
-        px /= len, py /= len;
-        if ((vx[o] - vx[a]) * px + (vy[o] - vy[a]) * py < 0) px = -px, py = -py;
-        nx[e] = px, ny[e] = py, nk[e] = px * vx[a] + py * vy[a];
+void liq_ink_prepare(liq_ink_t *k, float x, float y, float a, float sig, float pull, float swirl, float mix) {
+    // 格点离窗口圆心最远 LIQ_R + 2·LIQ_GRID，墨的中心偏离圆心不超过 110（一开始偏 58、漂 9，加上液体晃）
+    const float dmax = (float)(LIQ_R + 2 * LIQ_GRID) + 110.f, bin = dmax * dmax / (float)LIQ_INK_N;
+    const float p_inv = 1.f / (185.f * 185.f), g_inv = 1.f / (sig > 1.f ? sig * sig : 1.f);
+    k->x = x, k->y = y, k->a = a, k->mix = mix < 0 ? 0 : mix > 1 ? 1 : mix, k->inv_bin = 1.f / bin;
+    for (int i = 0; i <= LIQ_INK_N; i++) {
+        const float d2 = (float)i * bin, w = expf(-d2 * p_inv), sc = 1.f + pull * w, th = swirl * w;
+        k->c[i] = cosf(th) * sc, k->s[i] = sinf(th) * sc;
+        k->g[i] = expf(-d2 * g_inv);
     }
-    // 脸上的渐变：沿三角自己的「往下」，从上边（−rc/2）到尖（rc），32 档
-    uint16_t ramp[32];
-    for (int i = 0; i < 32; i++) ramp[i] = liq_rgb565(liq_mix(top, bot, (float)i / 31.f), false);
-    const float gx = -s, gy = c, g0 = (tx - s * (-rc / 2)) * gx + (ty + c * (-rc / 2)) * gy, g_inv = 31.f / (1.5f * rc);
-    // 只看三角外接圆（加上糊边）和矩形重叠的那块
-    const float reach = rc + soft;
-    int xa = (int)floorf(tx - reach), xb = (int)ceilf(tx + reach), ya = (int)floorf(ty - reach), yb = (int)ceilf(ty + reach);
-    if (xa < x0) xa = x0;
-    if (ya < y0) ya = y0;
-    if (xb > x0 + w) xb = x0 + w;
-    if (yb > y0 + h) yb = y0 + h;
-    const float inv_soft = 1.f / soft, half = soft * .5f;
-    for (int y = ya; y < yb; y++) {
-        const float py = (float)y + .5f;
-        uint16_t *row = dst + (y - y0) * stride - x0;
-        // 这一行里三条边都还没到「完全透明」的那一段：每条边给一个半平面，求交，只扫这一段
-        float lo = (float)xa, hi = (float)xb;
-        for (int e = 0; e < 3 && lo < hi; e++) {
-            const float rhs = nk[e] - half - ny[e] * py;  // nx·px > rhs
-            if (nx[e] > 1e-6f) {
-                const float b = rhs / nx[e] - .5f;
-                if (b > lo) lo = b;
-            } else if (nx[e] < -1e-6f) {
-                const float b = rhs / nx[e] - .5f + 1.f;
-                if (b < hi) hi = b;
-            } else if (rhs >= 0) {
-                lo = hi;
-            }
-        }
-        if (lo >= hi) continue;
-        const int sa = (int)floorf(lo) < xa ? xa : (int)floorf(lo), sb = (int)ceilf(hi) > xb ? xb : (int)ceilf(hi);
-        for (int x = sa; x < sb; x++) {
-            const float px = (float)x + .5f;
-            float d = nx[0] * px + ny[0] * py - nk[0];
-            const float d1 = nx[1] * px + ny[1] * py - nk[1], d2 = nx[2] * px + ny[2] * py - nk[2];
-            if (d1 < d) d = d1;
-            if (d2 < d) d = d2;
-            if (d <= -half) continue;
-            const float al = d >= half ? 1.f : d * inv_soft + .5f;
-            const int k = (int)(al * (float)opa + .5f);
-            if (!k) continue;
-            int gi = (int)((px * gx + py * gy - g0) * g_inv);
-            gi = gi < 0 ? 0 : gi > 31 ? 31 : gi;
-            const uint16_t sc = ramp[gi];
-            if (k >= 255) {
-                row[x] = swap ? (uint16_t)((sc >> 8) | (sc << 8)) : sc;
+}
+
+LIQ_HOT void liq_render_smooth(const uint8_t *noise, const uint16_t *lut, const liq_frame_t *f, uint16_t *dst,
+                               int stride, int x0, int y0, int w, int h, int cx, int cy, uint8_t *grid) {
+    const int G = LIQ_GRID, R = LIQ_R;
+    // 格点从圆的外接方块左上角往外一格起，每 G 像素一个
+    const int gx0 = cx - R - G, gy0 = cy - R - G;
+    // 矩形和圆的外接方块求交
+    const int rx0 = x0 > cx - R ? x0 : cx - R, rx1 = x0 + w < cx + R ? x0 + w : cx + R;
+    const int ry0 = y0 > cy - R ? y0 : cy - R, ry1 = y0 + h < cy + R ? y0 + h : cy + R;
+    if (rx0 >= rx1 || ry0 >= ry1) return;
+    const int i0 = (rx0 - gx0) / G, i1 = (rx1 - 1 - gx0) / G + 1;
+    const int j0 = (ry0 - gy0) / G, j1 = (ry1 - 1 - gy0) / G + 1;
+    const int gw = i1 - i0 + 1;
+
+    // 1. 格点上的值（颜色表的下标）：跟 liq_render_rect 一样的式子，只是每 G×G 像素算一次
+    const float s1 = 1.f / 3.4f, s2 = 1.f / 1.7f, s3 = 1.f / 1.15f, ca = cosf(.65f), sa = sinf(.65f), off = 8192.f;
+    const float inv_r2 = 1.f / ((float)R * R), inv_r = 1.f / (float)R, g_inv = 1.f / (175.f * 175.f);
+    const liq_ink_t *ink = f->ink;
+    const float amp = f->amp * 1.6f, d2x = f->dx * 1.4f, d2y = f->dy * 1.4f;
+    const float lim2 = (float)(R + 2 * G) * (float)(R + 2 * G);  // 圆边上的像素要用到的格点都在这里面
+    for (int j = j0; j <= j1; j++) {
+        const float Y = (float)(gy0 + j * G - cy);
+        uint8_t *g = grid + (j - j0) * gw;
+        const float baseY = .12f - .05f * Y * inv_r, eyy = (Y - f->gy) * (Y - f->gy);
+        for (int i = i0; i <= i1; i++) {
+            const float X = (float)(gx0 + i * G - cx);
+            if (X * X + Y * Y > lim2) {
+                g[i - i0] = 0;
                 continue;
             }
-            const uint16_t dc = swap ? (uint16_t)((row[x] >> 8) | (row[x] << 8)) : row[x];
-            const int r = ((sc >> 11) * k + (dc >> 11) * (255 - k) + 127) / 255;
-            const int g = (((sc >> 5) & 63) * k + ((dc >> 5) & 63) * (255 - k) + 127) / 255;
-            const int b = ((sc & 31) * k + (dc & 31) * (255 - k) + 127) / 255;
-            const uint16_t cc = (uint16_t)((r << 11) | (g << 5) | b);
-            row[x] = swap ? (uint16_t)((cc >> 8) | (cc << 8)) : cc;
+            // 墨：离墨的中心越近，取纹理的地方越往外、转得越多，看上去纹理往中心流、打着旋（查表插值）
+            float sx = X, sy = Y, gk = 0, n3 = .5f;
+            if (ink) {
+                const float ex = X - ink->x, ey = Y - ink->y;
+                float t = (ex * ex + ey * ey) * ink->inv_bin;
+                if (t > (float)LIQ_INK_N) t = (float)LIQ_INK_N;
+                int b = (int)t;
+                if (b >= LIQ_INK_N) b = LIQ_INK_N - 1;
+                const float fr = t - (float)b;
+                const float c = ink->c[b] + (ink->c[b + 1] - ink->c[b]) * fr, s = ink->s[b] + (ink->s[b + 1] - ink->s[b]) * fr;
+                gk = ink->g[b] + (ink->g[b + 1] - ink->g[b]) * fr;
+                sx = ink->x + ex * c - ey * s, sy = ink->y + ex * s + ey * c;
+                n3 = samp(noise, (sx - f->dx + f->f3x) * s3 + off, (sy - f->dy + f->f3y) * s3 + off);
+            }
+            float n1 = samp(noise, (sx - f->dx + f->f1x) * s1 + off, (sy - f->dy + f->f1y) * s1 + off);
+            const float xr = sx - d2x, yr = sy - d2y;
+            float n2 = samp(noise, (xr * ca - yr * sa + f->f2x) * s2 + off, (xr * sa + yr * ca + f->f2y) * s2 + off);
+            if (ink && ink->mix < .999f) {
+                // 散开的后半段：收过转过的纹理淡回平常的（交叉，不倒着转回去）
+                const float m = ink->mix, xu = X - d2x, yu = Y - d2y;
+                const float u1 = samp(noise, (X - f->dx + f->f1x) * s1 + off, (Y - f->dy + f->f1y) * s1 + off);
+                const float u2 = samp(noise, (xu * ca - yu * sa + f->f2x) * s2 + off, (xu * sa + yu * ca + f->f2y) * s2 + off);
+                n1 = u1 + (n1 - u1) * m, n2 = u2 + (n2 - u2) * m;
+            }
+            float v = baseY + .42f * (1.f - (X * X + Y * Y) * inv_r2) + amp * ((n1 * .62f + n2 * .38f) - .5f);
+            // 中间一团带纹理的亮，四周跟着清一点（墨都聚过去了）
+            if (ink) v += ink->a * (gk * (.5f + 1.25f * (n3 * .7f + n1 * .3f - .5f)) - .14f * (1.f - gk));
+            if (f->glow > 0) {
+                const float ex = X - f->gx, gl = 1.f - (ex * ex + eyy) * g_inv;
+                if (gl > 0) v += f->glow * gl * gl;
+            }
+            // 玻璃的内阴影：离边 34 像素以内慢慢压暗，到边上压掉六成（原型里玻璃那一层的径向渐变）
+            const float rr2 = X * X + Y * Y;
+            if (rr2 > (float)(R - 34) * (float)(R - 34)) {
+                const float u = (sqrtf(rr2) - (float)(R - 34)) / 34.f;
+                v *= 1.f - .62f * (u > 1 ? 1 : u);
+            }
+            const int k = (int)(v * 255.f);
+            g[i - i0] = (uint8_t)(k < 0 ? 0 : k > 255 ? 255 : k);
+        }
+    }
+
+    // 2. 像素：圆里的每个像素在四个格点之间双线性插值（整数），再查颜色表。按行算到圆边，不留缝
+    for (int y = ry0; y < ry1; y++) {
+        const float dy = (float)y + .5f - (float)cy, hh = (float)R * R - dy * dy;
+        if (hh <= 0) continue;
+        const float hw = sqrtf(hh);
+        int xa = (int)ceilf((float)cx - hw - .5f), xb = (int)floorf((float)cx + hw - .5f) + 1;
+        if (xa < rx0) xa = rx0;
+        if (xb > rx1) xb = rx1;
+        if (xa >= xb) continue;
+        const int gyr = y - gy0, fy = gyr % G;
+        const uint8_t *ga = grid + (gyr / G - j0) * gw, *gb = ga + gw;
+        const long base = (long)(y - y0) * stride - x0;
+        int x = xa;
+        while (x < xb) {
+            const int gxr = x - gx0, i = gxr / G - i0;
+            int fx = gxr % G;
+            const int l = ga[i] * (G - fy) + gb[i] * fy, r = ga[i + 1] * (G - fy) + gb[i + 1] * fy;
+            const int end = x + (G - fx) < xb ? x + (G - fx) : xb;
+            for (; x < end; x++, fx++) dst[base + x] = lut[(l * (G - fx) + r * fx + G * G / 2) / (G * G)];
         }
     }
 }

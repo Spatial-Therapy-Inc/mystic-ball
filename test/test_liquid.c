@@ -134,41 +134,33 @@ int main(void) {
         const int rows = y0 + 18 <= W ? 18 : W - y0;
         for (int i = 0; i < W * 18; i++) band[i] = SENTINEL;
         liq_paint_rim(band, W, 0, y0, W, rows, 233, 233, 233, 0x404040, 0x171C19, 0x050505, 0x000000, false);
-        liq_render_rect(noise, lut, &f, band, W, 0, y0, y0 + rows, 233, 233);
+        liq_render_rect(noise, lut, &f, band, W, 0, y0, W, rows, 233, 233);
         for (int j = 0; j < rows; j++)
             for (int x = 0; x < W; x++) band_diff += band[j * W + x] != buf2[(y0 + j) * W + x];
     }
     CHECK(band_diff == 0, "一条条画和整帧画差了 %d 个像素", band_diff);
-
-    // 距离场三角：中间盖成脸的颜色，三角外面不动，糊边上一半透明，opa 0 不画
-    for (int i = 0; i < W * W; i++) buf2[i] = 0;
-    liq_tri_rect(buf2, W, 0, 0, W, W, 233, 233, 150, 0, 2, 0xFFFFFF, 0xFFFFFF, 255, false);
-    CHECK(buf2[233 * W + 233] == 0xFFFF, "三角中间该是脸的颜色：%04X", buf2[233 * W + 233]);
-    CHECK(buf2[60 * W + 233] == 0 && buf2[233 * W + 30] == 0, "三角外面被画了");
-    // 上边在 y = 233 − 75 = 158：边上那个像素（中心 158.5，进去半个像素）该是半透明
-    const int edge_r = buf2[158 * W + 233] >> 11;
-    CHECK(edge_r > 8 && edge_r < 31, "糊边上该是半透明：%04X", buf2[158 * W + 233]);
-    for (int i = 0; i < W * W; i++) buf2[i] = 0;
-    liq_tri_rect(buf2, W, 0, 0, W, W, 233, 233, 150, 0, 2, 0xFFFFFF, 0xFFFFFF, 0, false);
-    CHECK(buf2[233 * W + 233] == 0, "opa 0 不该画");
-    // 转 180°：尖朝上，原来空着的上方 (233, 90) 现在在三角里
-    liq_tri_rect(buf2, W, 0, 0, W, W, 233, 233, 150, 3.14159265f, 2, 0xFFFFFF, 0xFFFFFF, 255, false);
-    CHECK(buf2[90 * W + 233] == 0xFFFF, "转了 180° 尖该朝上");
-    // 一条条画三角也一样
-    static uint16_t whole[W * W];
-    for (int i = 0; i < W * W; i++) whole[i] = 0;
-    liq_tri_rect(whole, W, 0, 0, W, W, 240, 228, 150, .3f, 9, 0xF3E6C8, 0x30372F, 200, true);
-    int tri_diff = 0;
-    for (int y0 = 0; y0 < W; y0 += 18) {
-        const int rows = y0 + 18 <= W ? 18 : W - y0;
-        for (int i = 0; i < W * 18; i++) band[i] = 0;
-        liq_tri_rect(band, W, 0, y0, W, rows, 240, 228, 150, .3f, 9, 0xF3E6C8, 0x30372F, 200, true);
-        for (int j = 0; j < rows; j++)
-            for (int x = 0; x < W; x++) tri_diff += band[j * W + x] != whole[(y0 + j) * W + x];
+    // 任意一块矩形（左边界落在 2×2 块中间、上边界是奇数行）：里面的像素和整帧画的一样，外面一个不写
+    {
+        enum { RX = 101, RY = 77, RW = 180, RH = 33 };
+        static uint16_t rect[RW * RH + 64];
+        for (int i = 0; i < RW * RH + 64; i++) rect[i] = SENTINEL;
+        liq_render_rect(noise, lut, &f, rect, RW, RX, RY, RW, RH, 233, 233);
+        int diff = 0, spill = 0;
+        for (int j = 0; j < RH; j++)
+            for (int i = 0; i < RW; i++) {
+                // 取样坐标从行头累加和直接算出来，浮点最后一位会不同，颜色表差一档：每个通道允许差 1
+                const uint16_t want = buf[(RY + j) * W + RX + i], got = rect[j * RW + i];
+                if (want == SENTINEL) continue;
+                const int dr = abs((want >> 11) - (got >> 11)), dg = abs(((want >> 5) & 63) - ((got >> 5) & 63));
+                const int db = abs((want & 31) - (got & 31));
+                if (got == SENTINEL || dr > 1 || dg > 1 || db > 1) diff++;
+            }
+        for (int i = RW * RH; i < RW * RH + 64; i++) spill += rect[i] != SENTINEL;
+        CHECK(diff == 0, "矩形里有 %d 个像素没画、或者和整帧画的差了不止一档", diff);
+        CHECK(spill == 0, "写出了矩形外面 %d 个像素", spill);
     }
-    CHECK(tri_diff == 0, "三角一条条画和整帧画差了 %d 个像素", tri_diff);
 
-    // 叠三角：透明的地方不动，不透明的地方换成三角，一半透明的取中间；大端的照样对
+    // 叠一张 RGB565A8：透明的地方不动，不透明的地方换成三角，一半透明的取中间；大端的照样对
     static uint8_t spr[4 * 1 * 3];
     uint16_t *spr_rgb = (uint16_t *)spr;
     uint8_t *spr_a = spr + 4 * 2;
@@ -185,6 +177,87 @@ int main(void) {
     liq_blend_rgb565a8(row3, 4, 0, 0, spr, 4, 1, 255, true);
     CHECK(row3[0] == 0x00F8 && row3[1] == 0xFFFF, "大端叠得不对：%04X %04X", row3[0], row3[1]);
     CHECK(((row3[2] >> 8) | ((row3[2] & 0xFF) << 8)) >> 11 == 31, "大端一半透明时红色该还满着：%04X", row3[2]);
+
+    // 平滑版（4×4 取样加插值）：只写圆里、圆里一个不漏；分条、任意矩形都和整帧一样；相邻像素变化小，没有方块
+    {
+        static uint8_t grid[LIQ_GRID_BYTES(W, W)];
+        static uint16_t sm[W * W], part[W * W];
+        for (int i = 0; i < W * W; i++) sm[i] = SENTINEL;
+        liq_render_smooth(noise, lut, &f, sm, W, 0, 0, W, W, 233, 233, grid);
+        int out = 0, miss = 0;
+        for (int y = 0; y < W; y++)
+            for (int x = 0; x < W; x++) {
+                const float r = radius(x, y);
+                if (r > LIQ_R + .01f && sm[y * W + x] != SENTINEL) out++;
+                if (r < LIQ_R - .01f && sm[y * W + x] == SENTINEL) miss++;
+            }
+        CHECK(out == 0, "平滑版写到了圆外 %d 个像素", out);
+        CHECK(miss == 0, "平滑版圆里漏了 %d 个像素", miss);
+        for (int i = 0; i < W * W; i++) part[i] = SENTINEL;
+        for (int y0 = 0; y0 < W; y0 += 24) {
+            const int rows = y0 + 24 <= W ? 24 : W - y0;
+            liq_render_smooth(noise, lut, &f, part + y0 * W, W, 0, y0, W, rows, 233, 233, grid);
+        }
+        CHECK(!memcmp(part, sm, sizeof(sm)), "平滑版一条条画和整帧画不一样");
+        enum { RX = 101, RY = 77, RW = 180, RH = 33 };
+        static uint16_t rect[RW * RH];
+        for (int i = 0; i < RW * RH; i++) rect[i] = SENTINEL;
+        liq_render_smooth(noise, lut, &f, rect, RW, RX, RY, RW, RH, 233, 233, grid);
+        int rdiff = 0;
+        for (int j = 0; j < RH; j++)
+            for (int i = 0; i < RW; i++) rdiff += rect[j * RW + i] != sm[(RY + j) * W + RX + i];
+        CHECK(rdiff == 0, "平滑版画一块矩形和整帧差了 %d 个像素", rdiff);
+        int jump = 0;
+        for (int y = 30; y < W - 30; y++)
+            for (int x = 30; x < W - 31; x++) {
+                const uint16_t a = sm[y * W + x], b = sm[y * W + x + 1];
+                if (a == SENTINEL || b == SENTINEL) continue;
+                const int d = abs((a >> 11) - (b >> 11));
+                if (d > jump) jump = d;
+            }
+        CHECK(jump <= 2, "平滑版相邻两个像素跳了 %d 档（5 位红色），有方块感", jump);
+
+        // 墨：什么都没有的墨（不浓、不收、不转）画出来和没有墨一模一样
+        static liq_ink_t ink;
+        static uint16_t wi[W * W];
+        liq_ink_prepare(&ink, 0, 0, 0, 120, 0, 0, 1);
+        liq_frame_t fi = f;
+        fi.ink = &ink;
+        liq_render_smooth(noise, lut, &fi, wi, W, 0, 0, W, W, 233, 233, grid);
+        int nd = 0;
+        for (int i = 0; i < W * W; i++) nd += sm[i] != SENTINEL && wi[i] != sm[i];
+        CHECK(nd == 0, "空的墨改了 %d 个像素", nd);
+        // 纹理收得再紧、转得再多，露出 0 时也看不见（散完以后转和收归零不会跳）
+        liq_ink_prepare(&ink, 30, 20, 0, 120, .95f, 5.f, 0);
+        liq_render_smooth(noise, lut, &fi, wi, W, 0, 0, W, W, 233, 233, grid);
+        nd = 0;
+        for (int i = 0; i < W * W; i++) nd += sm[i] != SENTINEL && wi[i] != sm[i];
+        CHECK(nd == 0, "纹理露出 0 时还改了 %d 个像素", nd);
+        // 露出一半：和全露出、平常的都不一样
+        liq_ink_prepare(&ink, 30, 20, 0, 120, .95f, 5.f, .5f);
+        liq_render_smooth(noise, lut, &fi, wi, W, 0, 0, W, W, 233, 233, grid);
+        nd = 0;
+        for (int i = 0; i < W * W; i++) nd += sm[i] != SENTINEL && wi[i] != sm[i];
+        CHECK(nd > 1000, "纹理露出一半时该看得出（只差 %d 个像素）", nd);
+        // 浓的墨：中间亮了，离得远的地方（四周清一点）暗了一点；表的两头对
+        liq_ink_prepare(&ink, 10, -6, .4f, 80, .9f, 2.5f, 1);
+        CHECK(fabsf(ink.g[0] - 1) < 1e-6f && ink.g[LIQ_INK_N] < 1e-3f && fabsf(ink.c[0] - 1.9f * cosf(2.5f)) < 1e-4f,
+              "墨的表两头不对：g %.3f..%.4f、c0 %.3f", ink.g[0], ink.g[LIQ_INK_N], ink.c[0]);
+        for (int i = 0; i < W * W; i++) wi[i] = SENTINEL;
+        liq_render_smooth(noise, lut, &fi, wi, W, 0, 0, W, W, 233, 233, grid);
+        CHECK(sum_luma(wi, 233 + 10 - 20, 233 - 6 - 20, 40) > sum_luma(sm, 233 + 10 - 20, 233 - 6 - 20, 40) * 12 / 10,
+              "墨的中间该亮起来");
+        CHECK(sum_luma(wi, 233 - 160, 233 - 20, 30) < sum_luma(sm, 233 - 160, 233 - 20, 30), "墨的四周该清一点");
+        // 有墨时一条条画也和整帧一样
+        for (int i = 0; i < W * W; i++) part[i] = SENTINEL;
+        for (int y0 = 0; y0 < W; y0 += 24) {
+            const int rows = y0 + 24 <= W ? 24 : W - y0;
+            liq_render_smooth(noise, lut, &fi, part + y0 * W, W, 0, y0, W, rows, 233, 233, grid);
+        }
+        int pd = 0;
+        for (int i = 0; i < W * W; i++) pd += wi[i] != SENTINEL && part[i] != wi[i];
+        CHECK(pd == 0, "有墨时一条条画和整帧画差了 %d 个像素", pd);
+    }
 
     printf("mystic-ball host tests: %d checks, %d failures\n", checks, fails);
     return fails != 0;
