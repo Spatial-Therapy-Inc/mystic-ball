@@ -10,8 +10,8 @@ static float ease_in_out(float t) { return t < .5f ? 2 * t * t : 1 - (-2 * t + 2
 static float ease_out(float t) { return 1 - (1 - t) * (1 - t) * (1 - t); }
 static float ease_in(float t) { return t * t; }
 
-// 2026-11-30 真机上试三角时嫌慢缩短过的那组，墨聚成字照用：停手到读出答案 3 秒出头
-void ink_times_default(ink_times_t *tm) { *tm = (ink_times_t){.gather = .7f, .thicken = .9f, .form = .6f, .set = .24f}; }
+// 2026-12-01 真机上试墨聚成字，嫌字出来慢：0.7 / 0.9 / 0.6 缩到 0.5 / 0.6 / 0.45，停手到读出答案 2 秒左右
+void ink_times_default(ink_times_t *tm) { *tm = (ink_times_t){.gather = .5f, .thicken = .6f, .form = .45f, .set = .24f}; }
 
 float ink_total(const ink_times_t *tm) { return tm->gather + tm->thicken + tm->form + tm->set; }
 
@@ -55,7 +55,7 @@ void ink_at(const ink_t *r, float t, float prev_t, ink_pose_t *o) {
         o->blur = 3;
         o->depth = lerp(1, .72f, e);
     } else if (t < d1 + d2) {
-        // 聚浓：越收越紧、越转越快，漂到正中；后半段那团亮里隐约有了字的轮廓（最糊那档，淡淡的）
+        // 聚浓：越收越紧、越转越快，漂到正中；过了两成半，那团亮里就隐约有了字的轮廓（最糊那档，淡淡的）
         const float u = (t - d1) / d2, e = ease_in_out(u), eo = ease_out(u);
         o->phase = INK_THICKEN;
         o->a = lerp(.34f, .46f, e);
@@ -64,7 +64,7 @@ void ink_at(const ink_t *r, float t, float prev_t, ink_pose_t *o) {
         o->swirl = r->sw0 + r->dir * lerp(1.1f, 2.6f, eo);
         o->mix = 1;
         o->x = lerp(ex, 0, eo), o->y = lerp(ey, 0, eo);
-        o->text_a = .3f * ease_in(clamp01((u - .4f) / .6f));
+        o->text_a = .3f * ease_in(clamp01((u - .25f) / .75f));
         o->blur = 3;
         o->depth = lerp(.72f, .2f, e);
     } else if (t < c0) {

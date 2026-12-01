@@ -164,7 +164,7 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--
       <label class="row"><span>静 · 最长</span><input type="range" id="quietMax" data-key="quietMax" min="0.3" max="3" step="0.1"><output data-out="quietMax"></output></label>
       <label class="row"><span data-lbl="tShadow">暗影</span><input type="range" id="tShadow" data-key="tShadow" min="0.3" max="3" step="0.1"><output data-out="tShadow"></output></label>
       <label class="row"><span data-lbl="tAscend">上浮、转正</span><input type="range" id="tAscend" data-key="tAscend" min="0.3" max="3" step="0.1"><output data-out="tAscend"></output></label>
-      <label class="row"><span data-lbl="tFocus">显字</span><input type="range" id="tFocus" data-key="tFocus" min="0.2" max="2.5" step="0.1"><output data-out="tFocus"></output></label>
+      <label class="row"><span data-lbl="tFocus">显字</span><input type="range" id="tFocus" data-key="tFocus" min="0.2" max="2.5" step="0.05"><output data-out="tFocus"></output></label>
       <div class="total" id="total"></div>
     </div>
 
@@ -252,10 +252,10 @@ const ANSWERS = [
 const TONE = { yes: '是', maybe: '说不准', no: '否' };
 
 // ---------- 参数 ----------
-// v2：时长换成真机上试过的那组（2026-11-30 嫌慢缩短的），默认看墨聚成字
-const KEY = 'mysticball.proto.v2';
+// v3：时长换成真机上试过的那组（2026-12-01 墨聚成字嫌字出来慢，又缩短了），默认看墨聚成字
+const KEY = 'mysticball.proto.v3';
 const DEFAULTS = { palette: 'ink', period: 0.8, damping: 0.35, couple: 0.35, murkMax: 0.6, clearTime: 1.6, particles: 24, bubbles: true,
-  reveal: 'ink', quietMin: 0.5, quietMax: 0.9, tShadow: 0.7, tAscend: 0.9, tFocus: 0.6, sound: true, volume: 0.7, speakerSim: true,
+  reveal: 'ink', quietMin: 0.3, quietMax: 0.6, tShadow: 0.5, tAscend: 0.6, tFocus: 0.45, sound: true, volume: 0.7, speakerSim: true,
   lang: 'zh', orient: 'upright', holder: 180, autoReveal: true, guides: false, fixed: -1 };
 const TUNING = ['palette', 'period', 'damping', 'couple', 'murkMax', 'clearTime', 'particles', 'bubbles', 'reveal', 'quietMin', 'quietMax', 'tShadow', 'tAscend', 'tFocus'];
 const INK = () => P.reveal === 'ink';
@@ -620,11 +620,11 @@ function inkRiseCompute() {
     T.x = T.p0x + T.dvx * u; T.y = T.p0y + T.dvy * u;
     T.sprA = 0; T.blur = 3; T.s = lerp(1, .72, e);
   } else if (t < d1 + d2) {
-    // 聚浓：越收越紧、越转越快，漂到正中；后半段那团亮里隐约有了字的轮廓（最糊那档，淡淡的）
+    // 聚浓：越收越紧、越转越快，漂到正中；过了两成半，那团亮里就隐约有了字的轮廓（最糊那档，淡淡的）
     ph = 'ascend'; const u = (t - d1) / d2, e = E_.inOut(u), eo = E_.out(u);
     IK.a = lerp(.34, .46, e); IK.sig = lerp(125, 80, e); IK.pull = lerp(.45, .95, eo); IK.swirl = T.sw0 + dir * lerp(1.1, 2.6, eo); IK.mix = 1;
     T.x = lerp(ex, 0, eo); T.y = lerp(ey, 0, eo);
-    T.sprA = .3 * E_.in(clamp((u - .4) / .6, 0, 1)); T.blur = 3; T.s = lerp(.72, .2, e);
+    T.sprA = .3 * E_.in(clamp((u - .25) / .75, 0, 1)); T.blur = 3; T.s = lerp(.72, .2, e);
   } else if (t < d1 + d2 + d3) {
     // 凝成字：字从那团里由糊变清，那团亮退成字后面一圈柔光
     ph = 'focus'; const u = (t - d1 - d2) / d3, eo = E_.out(u);
@@ -768,7 +768,7 @@ function onTap() {
   impulse(170); sfxGlug(.6);
   if (state === 'idle' || state === 'shown' || state === 'sinking') {
     if (T.mode !== 'none') startSink(.5);
-    enterQuiet(rand(.5, .8));  // 跟真机 tap_quiet 一样
+    enterQuiet(rand(.3, .5));  // 跟真机 tap_quiet 一样
   }
 }
 function onKey() {
@@ -1378,7 +1378,7 @@ $('btnAsk').addEventListener('click', () => askWithQuestion($('question').value)
 const FMT = {
   period: v => v.toFixed(2) + ' 秒', damping: v => v.toFixed(2), couple: v => v.toFixed(2), murkMax: v => v.toFixed(2),
   clearTime: v => v.toFixed(1) + ' 秒', particles: v => v + ' 个', quietMin: v => v.toFixed(1) + ' 秒', quietMax: v => v.toFixed(1) + ' 秒',
-  tShadow: v => v.toFixed(1) + ' 秒', tAscend: v => v.toFixed(1) + ' 秒', tFocus: v => v.toFixed(1) + ' 秒',
+  tShadow: v => v.toFixed(1) + ' 秒', tAscend: v => v.toFixed(1) + ' 秒', tFocus: v => v.toFixed(2) + ' 秒',
   volume: v => Math.round(v * 100) + '%', holder: v => v + '°'
 };
 function updateOut(k) { const o = document.querySelector(`[data-out="${k}"]`); if (o && FMT[k]) o.textContent = FMT[k](P[k]); }

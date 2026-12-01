@@ -22,7 +22,7 @@ static int checks, fails;
 int main(void) {
     ink_times_t tm;
     ink_times_default(&tm);
-    CHECK(NEAR(ink_total(&tm), 2.44f, 1e-4f), "默认一共 2.44 秒，实际 %.3f", ink_total(&tm));
+    CHECK(NEAR(ink_total(&tm), 1.79f, 1e-4f), "默认一共 1.79 秒，实际 %.3f", ink_total(&tm));
 
     // 一开始偏离中心 26–58 像素；两个方向都有
     int cw = 0, ccw = 0;
@@ -82,9 +82,11 @@ int main(void) {
           "有一步跳了：浓 %.4f、位置 %.3f、转 %.4f、收 %.4f、大小 %.3f、字 %.4f", jump_a, jump_xy, jump_sw, jump_pull,
           jump_sig, jump_text);
 
-    // 聚浓的前四成里字还完全看不见；凝成字过了三成，字还很糊
-    ink_at(&r, tm.gather + tm.thicken * .35f, 0, &p);
-    CHECK(p.phase == INK_THICKEN && p.text_a == 0, "聚浓前四成就有字了（%.3f）", p.text_a);
+    // 聚浓的前两成半里字还完全看不见，过了一半就隐约看得到；凝成字过了三成，字还很糊
+    ink_at(&r, tm.gather + tm.thicken * .2f, 0, &p);
+    CHECK(p.phase == INK_THICKEN && p.text_a == 0, "聚浓前两成半就有字了（%.3f）", p.text_a);
+    ink_at(&r, tm.gather + tm.thicken * .6f, 0, &p);
+    CHECK(p.text_a > .03f, "聚浓过了六成字的轮廓还看不到（%.3f）", p.text_a);
     ink_at(&r, tm.gather + tm.thicken + tm.form * .3f, 0, &p);
     CHECK(p.phase == INK_FORM && p.blur > 1.5f, "凝成字三成时就清楚了（模糊 %.2f）", p.blur);
     // 凝成字时那团墨退成一圈柔光：比聚浓最浓时淡、比聚浓最紧时大

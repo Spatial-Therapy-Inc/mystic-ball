@@ -28,9 +28,10 @@ const ball_answer_t ball_answers[BALL_ANSWERS] = {
 
 void ball_config_default(ball_config_t *c) {
     *c = (ball_config_t){
-        // 2026-11-30 真机上试：原型的时长（停手到读出答案约 5 秒）拿在手里等着嫌慢，缩到 3.5 秒左右
-        .quiet_min = .5f, .quiet_max = .9f,
-        .tap_quiet_min = .5f, .tap_quiet_max = .8f,
+        // 2026-11-30 真机上试：原型的时长（停手到读出答案约 5 秒）拿在手里等着嫌慢，缩到 3.5 秒左右；
+        // 2026-12-01 再试墨聚成字还嫌字出来慢，静的这段再缩短，停手到读出答案 2 秒左右
+        .quiet_min = .3f, .quiet_max = .6f,
+        .tap_quiet_min = .3f, .tap_quiet_max = .5f,
         .flip_quiet = .3f,
         .question_s = 2.6f, .question_quiet = 1.3f,
         .shown_timeout = 20.f,
