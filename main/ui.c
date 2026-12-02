@@ -117,6 +117,7 @@ static volatile bool s_dog_bit;              // 看门狗收回过
 static volatile bool s_lvgl_pending;
 static int64_t s_top_hold_until;
 static bool s_screen_on = true, s_keep_on, s_amp;
+static bool s_woken_by_ui;                    // 屏是系统界面出来时我们亮的（界面收了，扣着的要再熄）
 static volatile bool s_leaving;
 
 // 输入（别的任务写，球任务读）
@@ -139,7 +140,7 @@ static ball_state_t s_prev_state = BALL_IDLE;
 static const char *const STATE_NAMES[] = {"idle", "stir", "quiet", "rise", "shown", "sinking", "dark", "off", "question"};
 
 // 统计
-static float s_fps, s_render_ms;
+static float s_fps, s_render_ms, s_render_ema_us = 20000.f;  // 画一帧（两个核都好了）用多久，慢慢平均
 static int s_frames;
 static int64_t s_fps_t0, s_render_us;
 static int s_rise_frames;            // 墨聚成字这一次画了几帧、花了多久画（聚完打一行）
@@ -291,6 +292,14 @@ static void dog(lv_timer_t *t) {
     }
 }
 
+/** 应用环、「回到主屏幕说？」、应用码开着吗（只问这三样）。 */
+static bool ui_open(void) {
+    board_lock(-1);
+    const bool open = yk_apps_is_open() || yk_apps_ask_is_open() || yk_vc_showing();
+    board_unlock();
+    return open;
+}
+
 /** 系统界面开着吗：应用环、「回到主屏幕说？」、应用码；手指按在顶边那一条也算（可能是下拉，3 秒内不直接送屏）。 */
 static bool system_ui(int64_t now) {
     board_lock(-1);
@@ -358,6 +367,9 @@ static void canvas_alpha(uint8_t *dst, int w, int h) {
 
 /** 答案的字：四档模糊（0、2、4、9，跟原型一样），最糊那档就是一团有字形的亮。字自带一圈淡淡的光（原型里
  *  shadowBlur 14、一半透明）：最清楚那档 = 字 盖在 一半透明的糊字 上，后面几档从它糊出来。 */
+/** 准备任务在核 1 上跟画下半帧的任务、喇叭任务抢时间：每做完一步让出一个节拍，空闲任务才轮得到（任务看门狗要它喂）。 */
+static inline void yield_idle(void) { vTaskDelay(1); }
+
 static void build_answer(int idx, int slot, float ang, bool en) {
     s_ans_ok[slot] = false;
     lay_result_t lay;
@@ -371,16 +383,19 @@ static void build_answer(int idx, int slot, float ang, bool en) {
     for (int i = 0; i < 4; i++) lv[i].w = lv[i].h = TXT_S;
     mask_t raw = {s_txt_raw, TXT_W, TXT_H};
     mask_rotate(&raw, ang, &lv[0]);
+    yield_idle();
     mask_blur(&lv[0], &lv[3], 6, s_mtmp);
+    yield_idle();
     for (int i = 0; i < TXT_S * TXT_S; i++) {
         const int a = lv[0].a[i], g = lv[3].a[i] >> 1;
         lv[0].a[i] = (uint8_t)(a + (g * (255 - a) + 127) / 255);
     }
+    yield_idle();
     static const int radius[4] = {0, 2, 4, 9};
-    for (int i = 1; i < 4; i++) mask_blur(&lv[0], &lv[i], radius[i], s_mtmp);
+    for (int i = 1; i < 4; i++) mask_blur(&lv[0], &lv[i], radius[i], s_mtmp), yield_idle();
     int bx = 0, by = 0, bw = 1, bh = 1;
     if (!mask_bbox(&s_ans[slot][3], &bx, &by, &bw, &bh)) bx = by = 0, bw = bh = 1;
-    for (int i = 0; i < 4; i++) mask_crop(&s_ans[slot][i], bx, by, bw, bh);
+    for (int i = 0; i < 4; i++) mask_crop(&s_ans[slot][i], bx, by, bw, bh), yield_idle();
     s_ans_ox[slot] = bx, s_ans_oy[slot] = by;
     s_ans_idx[slot] = idx;
     s_ans_ok[slot] = true;
@@ -403,8 +418,11 @@ static void build_hints(float ang, bool en) {
         for (int i = 0; i < 3; i++) s_hint[v][i].w = s_hint[v][i].h = HINT_S;
         mask_t raw = {s_txt_raw, HINT_W, HINT_H};
         mask_rotate(&raw, ang, &s_hint[v][0]);
+        yield_idle();
         mask_blur(&s_hint[v][0], &s_hint[v][1], 2, s_mtmp);
+        yield_idle();
         mask_blur(&s_hint[v][0], &s_hint[v][2], 5, s_mtmp);
+        yield_idle();
         int bx = 0, by = 0, bw = 1, bh = 1;
         if (!mask_bbox(&s_hint[v][2], &bx, &by, &bw, &bh)) bx = by = 0, bw = bh = 1;
         for (int i = 0; i < 3; i++) mask_crop(&s_hint[v][i], bx, by, bw, bh);
@@ -760,8 +778,19 @@ static void ball_task(void *arg) {
         take_input(t0);
         step(dt, t0);
         if (!s_screen_on) {
+            // 熄屏时双击侧键（或按住）：系统界面画出来了，面板还黑着——设计规范第 6 节：双击亮屏并打开应用环。
+            // 息屏（短按、闲着熄的）就当「拿起」亮屏回到空着；扣着熄的只亮屏，界面收了再熄。
+            if (ui_open()) {
+                s_last_input = t0;
+                if (s_ball.state == BALL_OFF) handle(ball_event(&s_ball, BALL_EV_LIFT));
+                else screen(true), s_woken_by_ui = true;
+            }
             vTaskDelay(pdMS_TO_TICKS(40));
             continue;
+        }
+        if (s_woken_by_ui && !ui_open()) {
+            s_woken_by_ui = false;
+            if (s_ball.state == BALL_DARK) screen(false);
         }
         const bool direct = want_direct(t0);
         if (s_direct && !board_direct_active()) go_lvgl();  // 看门狗收回过：整屏换回小端
@@ -777,6 +806,7 @@ static void ball_task(void *arg) {
             present_lvgl();
         }
         s_render_us += r1 - r0;
+        s_render_ema_us += ((float)(r1 - r0) - s_render_ema_us) * .1f;
         if (s_mode == INK_RISE) {
             if (!s_rise_frames) s_rise_t0 = t0, s_rise_render_us = 0;
             s_rise_frames++, s_rise_render_us += r1 - r0;
@@ -793,9 +823,16 @@ static void ball_task(void *arg) {
             s_render_ms = (float)s_render_us / 1000.f / (float)s_frames;
             s_frames = 0, s_fps_t0 = t0, s_render_us = 0;
         }
-        // 直接送屏最多 30 帧，LVGL 那一路 15 帧（空着和出了答案时不用那么快，省电）
-        const int64_t period = s_direct ? 33000 : 66000, spent = esp_timer_get_time() - t0;
-        vTaskDelay(pdMS_TO_TICKS(spent < period - 2000 ? (period - spent) / 1000 : 2));
+        // 直接送屏最多 30 帧，LVGL 那一路 15 帧（空着和出了答案时不用那么快，省电）。
+        // 画一帧要 30 毫秒时，核 1 上画下半帧的任务加喇叭任务几乎占满，空闲任务一直轮不到，任务看门狗 5 秒就响
+        // （真机测试 2026-12-01）：每帧的间隔至少是画一帧用时的 1.7 倍（核 1 留四成空闲），30 毫秒画不完就 20 帧；
+        // 两个核每帧至少歇 8 毫秒。
+        int64_t period = s_direct ? 33000 : 66000;
+        const int64_t need = (int64_t)(s_render_ema_us * 1.7f);
+        if (need > period) period = need;
+        const int64_t spent = esp_timer_get_time() - t0;
+        const int64_t rest = period - spent;
+        vTaskDelay(pdMS_TO_TICKS(rest > 8000 ? rest / 1000 : 8));
     }
 }
 
@@ -858,7 +895,7 @@ void ui_start(const char *question, bool reveal_now, int last_answer) {
     s_half_go = xSemaphoreCreateBinary(), s_half_done = xSemaphoreCreateBinary();
     s_refr = xSemaphoreCreateBinary(), s_prep_go = xSemaphoreCreateBinary();
     xTaskCreatePinnedToCore(half_task, "ball_half", 4096, NULL, 5, &s_half_task, 1);
-    xTaskCreatePinnedToCore(prep_task, "ball_prep", 8192, NULL, 2, &s_prep_task, 1);
+    xTaskCreatePinnedToCore(prep_task, "ball_prep", 8192, NULL, 1, &s_prep_task, 1);  // 比画下半帧的任务低，别占满核 1
     // 第一帧（小端，经 LVGL），画好再亮屏
     s_swap = false;
     paint_rim(false);
