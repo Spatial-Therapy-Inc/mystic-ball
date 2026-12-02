@@ -8,7 +8,7 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static float minf(float a, float b) { return a < b ? a : b; }
 
 void slosh_config_default(slosh_config_t *c) {
-    // 原型（design/prototype.html）里的默认值
+    // 原型（mystic-ball-design/prototype.html）里的默认值
     *c = (slosh_config_t){.period = .8f, .damping = .35f, .couple = .35f, .px_per_g = 25000.f, .max_disp = 42.f,
                           .clear_time = 1.6f, .murk_max = .6f};
 }

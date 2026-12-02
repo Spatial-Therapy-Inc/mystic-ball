@@ -1,4 +1,4 @@
-// 墨聚成字的时间线（design/plan.md 3.2，和原型 design/prototype.html 的 inkRiseCompute 一样）：
+// 墨聚成字的时间线（design/plan.md 3.2，和原型 mystic-ball-design/prototype.html 的 inkRiseCompute 一样）：
 // 聚拢 → 聚浓 → 凝成字 → 定住；答案在屏上时慢慢转着呼吸；散开。纯 C，主机测试见 test/test_ink.c。
 // 液体被收紧、转过的纹理不倒着转回去（看得出来）：散开时一边往外流，一边淡回平常的液体（mix 到 0），淡完了转和收
 // 才归零，那时已经看不见了。

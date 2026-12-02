@@ -1,4 +1,4 @@
-// 给答案排字（design/plan.md 2.4，和原型 design/prototype.html 的 layoutInk 一样的排法）：墨聚成字没有框，字就在
+// 给答案排字（design/plan.md 2.4，和原型 mystic-ball-design/prototype.html 的 layoutInk 一样的排法）：墨聚成字没有框，字就在
 // 液体正中，每行不超过 max_w。纯 C：量字宽交给调用的人（真机用共享字体，主机测试用假的宽度），主机测试见
 // test/test_layout.c。先试 24 号，放不下 22、20；每个字号先试行数少的；同样的行数里挑最宽那行最窄的断法。
 #pragma once
