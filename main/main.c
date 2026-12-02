@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ball.h"
 #include "board.h"
 #include "cJSON.h"
 #include "cjk_font.h"
@@ -122,17 +123,17 @@ static void start_console(void) {
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }
 
-/** 启动参数 {"question": "今晚吃火锅吗", "reveal": "now"}：问题原话（显示在上方、放进结果那句），一打开就出答案。 */
+/** 启动参数 {"question": "今晚吃火锅吗", "reveal": "wait"}：问题原话（显示在上方、放进结果那句）；
+ *  伙伴用说话打开的，默认一打开就出答案，传了 "wait" 才等用户摇（ball_reveal_on_launch）。 */
 static void read_launch(char *question, size_t size, bool *reveal_now) {
     question[0] = 0, *reveal_now = false;
     yk_launch_t launch;
     if (yk_app_launch(&launch) != ESP_OK || !launch.present) return;
     printf("MYSTIC_BALL_LAUNCH intent=%s\n", launch.intent);  // 问题原话不打进日志（审核 F-03）
     cJSON *p = cJSON_Parse(launch.params);
-    if (!p) return;
-    const cJSON *q = cJSON_GetObjectItem(p, "question"), *r = cJSON_GetObjectItem(p, "reveal");
+    const cJSON *q = p ? cJSON_GetObjectItem(p, "question") : NULL, *r = p ? cJSON_GetObjectItem(p, "reveal") : NULL;
     if (cJSON_IsString(q) && q->valuestring) snprintf(question, size, "%s", q->valuestring);
-    *reveal_now = cJSON_IsString(r) && r->valuestring && !strcmp(r->valuestring, "now");
+    *reveal_now = ball_reveal_on_launch(true, cJSON_IsString(r) ? r->valuestring : NULL);
     cJSON_Delete(p);
 }
 

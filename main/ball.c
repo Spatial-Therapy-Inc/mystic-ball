@@ -1,6 +1,7 @@
 #include "ball.h"
 
 #include <stdio.h>
+#include <string.h>
 
 // 自己写的 20 句：是 10、说不准 5、否 5（design/plan.md 2.4）。不用原版玩具那 20 句。
 const ball_answer_t ball_answers[BALL_ANSWERS] = {
@@ -81,6 +82,11 @@ static ball_out_t ask(ball_t *b, float quiet) {
 }
 
 static float between(ball_t *b, float lo, float hi) { return hi > lo ? lo + (hi - lo) * rand01(b) : lo; }
+
+bool ball_reveal_on_launch(bool launched, const char *reveal) {
+    if (!launched) return false;
+    return !(reveal && !strcmp(reveal, "wait"));
+}
 
 ball_out_t ball_launch(ball_t *b, bool question, bool reveal_now) {
     b->reveal_now = reveal_now;

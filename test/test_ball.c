@@ -38,7 +38,29 @@ static void to_shown(ball_t *b) {
     ball_event(b, BALL_EV_RISEN);
 }
 
+static void test_launch_reveal(void) {
+    CHECK(!ball_reveal_on_launch(false, NULL) && !ball_reveal_on_launch(false, "now"), "没有启动记录（点应用环进来）该等用户摇");
+    CHECK(ball_reveal_on_launch(true, NULL), "说话打开、没传 reveal，该直接出答案");
+    CHECK(ball_reveal_on_launch(true, "now"), "传了 now 该直接出答案");
+    CHECK(!ball_reveal_on_launch(true, "wait"), "传了 wait 才等用户摇");
+    CHECK(ball_reveal_on_launch(true, "") && ball_reveal_on_launch(true, "别的"), "不认识的值当没传，直接出答案");
+    // 说话打开、没带问题：直接翻搅、出答案；带了问题：先显示问题再出
+    ball_t b;
+    ball_config_t cfg;
+    ball_config_default(&cfg);
+    ball_init(&b, &cfg, 7, -1);
+    ball_out_t o = ball_launch(&b, false, ball_reveal_on_launch(true, NULL));
+    CHECK(b.state == BALL_QUIET && (o.act & BALL_DO_CHURN) && (o.act & BALL_DO_PREPARE), "没带问题、说话打开：该直接翻搅出答案");
+    ball_init(&b, &cfg, 7, -1);
+    ball_launch(&b, true, ball_reveal_on_launch(true, NULL));
+    CHECK(b.state == BALL_QUESTION && b.reveal_now, "带着问题、说话打开：先显示问题，之后直接出答案");
+    ball_init(&b, &cfg, 7, -1);
+    ball_launch(&b, false, ball_reveal_on_launch(true, "wait"));
+    CHECK(b.state == BALL_IDLE, "传了 wait：空着等用户摇");
+}
+
 int main(void) {
+    test_launch_reveal();
     // 答案表：是 10、说不准 5、否 5；中文不超过 5 个字，英文不超过 30 个字符
     int tone[3] = {0, 0, 0};
     for (int i = 0; i < BALL_ANSWERS; i++) {

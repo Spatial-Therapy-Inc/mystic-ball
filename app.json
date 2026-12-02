@@ -1,7 +1,7 @@
 {
   "slug": "mystic-ball",
   "kind": "extension",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": {
     "zh": "答案球",
     "en": "Mystic Ball"
@@ -15,8 +15,8 @@
   "capabilities": {},
   "launch": {
     "summary": {
-      "zh": "答案球：心里想个问题，摇一摇，球里的液体慢慢澄清，墨往中间聚拢，答案一点点凝成字浮现出来。也可以点一下屏幕，或者扣下再翻过来。答案是随机的，图个好玩。",
-      "en": "Mystic Ball: think of a question and give it a shake. The liquid settles, the ink swirls together, and your answer slowly forms out of it. You can also tap the screen, or turn it face down and back. Answers are random, just for fun."
+      "zh": "答案球：给「要不要、去不去、选哪个」这类拿不定主意的小事随机抽一个答案，图个好玩。摇一摇或点一下，球里的墨聚成字浮现。要查资料、问事实、天气、新闻、计算的问题不归它，这些该上网查。",
+      "en": "Mystic Ball: a random, just-for-fun answer to small undecided things like \"should I or shouldn't I\" or \"this or that\". Shake or tap, and the answer forms out of the ink. Not for looking things up: facts, weather, news and calculations should be searched online instead."
     },
     "examples": {
       "zh": [
@@ -24,23 +24,22 @@
         "问问答案球",
         "摇一下答案球",
         "帮我做个决定",
-        "我拿不定主意",
-        "给我个是或否",
-        "今晚要不要吃火锅，问问答案球"
+        "今晚要不要吃火锅，问问答案球",
+        "周末去爬山还是在家，帮我定一个"
       ],
       "en": [
         "Open Mystic Ball",
         "Ask the mystic ball",
         "Shake the mystic ball",
         "Decide for me",
-        "I can't make up my mind",
-        "Give me a yes or no"
+        "Should we get hotpot tonight? Ask the mystic ball",
+        "Hike or stay home this weekend? Pick one for me"
       ]
     },
     "params": {
       "question": {
         "type": "string",
-        "description": "用户想问答案球的问题原话，比如「今晚要不要吃火锅」；打开时显示在球的上方，再沉进液体里。没说具体问题就不传"
+        "description": "用户想让答案球回答的那个「要不要、去不去、选哪个」的小问题原话，比如「今晚要不要吃火锅」；打开时显示在球的上方，再沉进液体里。没说具体问题就不传。要查资料、问事实、天气、新闻、计算的问题不要打开答案球，那些该上网查"
       },
       "reveal": {
         "type": "string",
@@ -48,18 +47,16 @@
           "now",
           "wait"
         ],
-        "description": "now：一打开就自己翻搅、浮出答案（用户已经说了问题、想直接要答案时）；wait：等用户摇（默认）"
+        "description": "默认不传：一打开就自己翻搅、浮出答案。wait：只有用户只说「打开答案球」、想先自己想个问题再摇的时候才传，球会等着用户摇"
       }
     }
   },
   "aliases": {
     "zh": [
       "摇一摇答案",
-      "是或否",
       "帮我做决定"
     ],
     "en": [
-      "Yes or no",
       "Decide for me"
     ]
   },
