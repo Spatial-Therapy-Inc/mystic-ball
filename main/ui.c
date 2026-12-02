@@ -878,6 +878,14 @@ void ui_start(const char *question, bool reveal_now, int last_answer) {
         ESP_LOGE(TAG, "内存不够，画面起不来");
         return;
     }
+    // 信号量要最先建：下面处理启动记录（ball_launch → 出答案 → request_answer）会马上 xSemaphoreGive(s_prep_go)，
+    // 它还是空指针就在 queue.c 里 assert 崩了（真机测试 2026-12-02 退回：一打开就崩）
+    s_half_go = xSemaphoreCreateBinary(), s_half_done = xSemaphoreCreateBinary();
+    s_refr = xSemaphoreCreateBinary(), s_prep_go = xSemaphoreCreateBinary();
+    if (!s_half_go || !s_half_done || !s_refr || !s_prep_go) {
+        ESP_LOGE(TAG, "信号量建不起来，画面起不来");
+        return;
+    }
     liq_make_noise(s_noise, 11);
     build_glass();
     // 玩法、浮出、液体、颗粒
@@ -891,11 +899,8 @@ void ui_start(const char *question, bool reveal_now, int last_answer) {
     if (question && question[0]) snprintf(s_question, sizeof(s_question), "%s", question);
     handle(ball_launch(&s_ball, s_question[0] != 0, reveal_now));
     s_last_input = esp_timer_get_time();
-    // 任务和信号量
-    s_half_go = xSemaphoreCreateBinary(), s_half_done = xSemaphoreCreateBinary();
-    s_refr = xSemaphoreCreateBinary(), s_prep_go = xSemaphoreCreateBinary();
+    // 任务（信号量在前面已经建好）
     xTaskCreatePinnedToCore(half_task, "ball_half", 4096, NULL, 5, &s_half_task, 1);
-    xTaskCreatePinnedToCore(prep_task, "ball_prep", 8192, NULL, 1, &s_prep_task, 1);  // 比画下半帧的任务低，别占满核 1
     // 第一帧（小端，经 LVGL），画好再亮屏
     s_swap = false;
     paint_rim(false);
@@ -934,6 +939,9 @@ void ui_start(const char *question, bool reveal_now, int last_answer) {
     // 提示、问题的字交给准备任务
     s_hint_ang = orientation();
     s_req_hint = true, s_req_question = s_question[0] != 0;
+    // 准备字的任务要等 LVGL 画布建好才能起（上面处理启动记录时 s_prep_go 可能已经有信号，任务一起来就会去画字）；
+    // 优先级比画下半帧的任务低，别占满核 1
+    xTaskCreatePinnedToCore(prep_task, "ball_prep", 8192, NULL, 1, &s_prep_task, 1);
     xSemaphoreGive(s_prep_go);
     xTaskCreatePinnedToCore(ball_task, "ball", 8192, NULL, 5, &s_ball_task, 0);
 }

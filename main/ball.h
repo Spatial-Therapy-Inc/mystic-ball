@@ -91,9 +91,10 @@ void ball_config_default(ball_config_t *c);
 void ball_init(ball_t *b, const ball_config_t *c, uint32_t seed, int last);
 /** 打开时调一次。question：伙伴带了问题；reveal_now：一打开就出答案。 */
 ball_out_t ball_launch(ball_t *b, bool question, bool reveal_now);
-/** 伙伴用说话打开时要不要一打开就出答案：默认出，只有参数 reveal 明确传了 "wait" 才等用户摇；
- *  不是说话打开的（点应用环进来的，没有启动记录）等用户摇。reveal 可以是 NULL（没传）。 */
-bool ball_reveal_on_launch(bool launched, const char *reveal);
+/** 一打开要不要马上出答案。launched：有启动记录；intent：启动记录里的 intent（"voice" 说话打开、"home" 从应用环点开、
+ *  "install" 装完打开……）；reveal：启动参数 reveal（"now"、"wait"，没传是 NULL）。
+ *  参数明确说了算（"now" 出、"wait" 等）；没说就看 intent：只有说话打开默认出答案，别的（点应用环、装完打开）等用户摇。 */
+bool ball_reveal_on_launch(bool launched, const char *intent, const char *reveal);
 ball_out_t ball_event(ball_t *b, ball_event_t ev);
 ball_out_t ball_tick(ball_t *b, float dt);
 

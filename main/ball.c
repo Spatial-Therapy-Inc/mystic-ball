@@ -83,9 +83,11 @@ static ball_out_t ask(ball_t *b, float quiet) {
 
 static float between(ball_t *b, float lo, float hi) { return hi > lo ? lo + (hi - lo) * rand01(b) : lo; }
 
-bool ball_reveal_on_launch(bool launched, const char *reveal) {
+bool ball_reveal_on_launch(bool launched, const char *intent, const char *reveal) {
     if (!launched) return false;
-    return !(reveal && !strcmp(reveal, "wait"));
+    if (reveal && !strcmp(reveal, "wait")) return false;
+    if (reveal && !strcmp(reveal, "now")) return true;
+    return intent && !strcmp(intent, "voice");
 }
 
 ball_out_t ball_launch(ball_t *b, bool question, bool reveal_now) {

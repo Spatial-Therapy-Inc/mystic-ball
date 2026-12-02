@@ -39,24 +39,37 @@ static void to_shown(ball_t *b) {
 }
 
 static void test_launch_reveal(void) {
-    CHECK(!ball_reveal_on_launch(false, NULL) && !ball_reveal_on_launch(false, "now"), "没有启动记录（点应用环进来）该等用户摇");
-    CHECK(ball_reveal_on_launch(true, NULL), "说话打开、没传 reveal，该直接出答案");
-    CHECK(ball_reveal_on_launch(true, "now"), "传了 now 该直接出答案");
-    CHECK(!ball_reveal_on_launch(true, "wait"), "传了 wait 才等用户摇");
-    CHECK(ball_reveal_on_launch(true, "") && ball_reveal_on_launch(true, "别的"), "不认识的值当没传，直接出答案");
+    // 没有启动记录：等用户摇，不管别的参数是什么
+    CHECK(!ball_reveal_on_launch(false, NULL, NULL) && !ball_reveal_on_launch(false, "voice", "now"), "没有启动记录该等用户摇");
+    // 参数没说：只有说话打开（voice）出答案；点应用环（home）、装完打开（install）、不认识的、没有 intent 都等用户摇
+    CHECK(ball_reveal_on_launch(true, "voice", NULL), "说话打开、没传 reveal，该直接出答案");
+    CHECK(!ball_reveal_on_launch(true, "home", NULL), "从应用环点开该等用户摇（真机测试 2026-12-02）");
+    CHECK(!ball_reveal_on_launch(true, "install", NULL), "装完打开该等用户摇");
+    CHECK(!ball_reveal_on_launch(true, "别的", NULL) && !ball_reveal_on_launch(true, "", NULL) &&
+              !ball_reveal_on_launch(true, NULL, NULL),
+          "不认识的 intent、没有 intent 都等用户摇");
+    // 参数明确说了算，不看 intent
+    CHECK(ball_reveal_on_launch(true, "home", "now") && ball_reveal_on_launch(true, "voice", "now"), "传了 now 该出答案");
+    CHECK(!ball_reveal_on_launch(true, "voice", "wait") && !ball_reveal_on_launch(true, "home", "wait"), "传了 wait 该等用户摇");
+    CHECK(ball_reveal_on_launch(true, "voice", "") && ball_reveal_on_launch(true, "voice", "别的") &&
+              !ball_reveal_on_launch(true, "home", "别的"),
+          "reveal 不认识的值当没传，看 intent");
     // 说话打开、没带问题：直接翻搅、出答案；带了问题：先显示问题再出
     ball_t b;
     ball_config_t cfg;
     ball_config_default(&cfg);
     ball_init(&b, &cfg, 7, -1);
-    ball_out_t o = ball_launch(&b, false, ball_reveal_on_launch(true, NULL));
+    ball_out_t o = ball_launch(&b, false, ball_reveal_on_launch(true, "voice", NULL));
     CHECK(b.state == BALL_QUIET && (o.act & BALL_DO_CHURN) && (o.act & BALL_DO_PREPARE), "没带问题、说话打开：该直接翻搅出答案");
     ball_init(&b, &cfg, 7, -1);
-    ball_launch(&b, true, ball_reveal_on_launch(true, NULL));
+    ball_launch(&b, true, ball_reveal_on_launch(true, "voice", NULL));
     CHECK(b.state == BALL_QUESTION && b.reveal_now, "带着问题、说话打开：先显示问题，之后直接出答案");
     ball_init(&b, &cfg, 7, -1);
-    ball_launch(&b, false, ball_reveal_on_launch(true, "wait"));
+    ball_launch(&b, false, ball_reveal_on_launch(true, "voice", "wait"));
     CHECK(b.state == BALL_IDLE, "传了 wait：空着等用户摇");
+    ball_init(&b, &cfg, 7, -1);
+    o = ball_launch(&b, false, ball_reveal_on_launch(true, "home", NULL));
+    CHECK(b.state == BALL_IDLE && !(o.act & BALL_DO_PREPARE), "从应用环点开：空着等用户摇，不准备答案");
 }
 
 int main(void) {

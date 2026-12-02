@@ -124,7 +124,8 @@ static void start_console(void) {
 }
 
 /** 启动参数 {"question": "今晚吃火锅吗", "reveal": "wait"}：问题原话（显示在上方、放进结果那句）；
- *  伙伴用说话打开的，默认一打开就出答案，传了 "wait" 才等用户摇（ball_reveal_on_launch）。 */
+ *  伙伴用说话打开的（intent 是 voice），默认一打开就出答案，传了 "wait" 才等用户摇；
+ *  从应用环点开、装完打开的（intent 是 home、install）等用户摇（ball_reveal_on_launch）。 */
 static void read_launch(char *question, size_t size, bool *reveal_now) {
     question[0] = 0, *reveal_now = false;
     yk_launch_t launch;
@@ -133,7 +134,7 @@ static void read_launch(char *question, size_t size, bool *reveal_now) {
     cJSON *p = cJSON_Parse(launch.params);
     const cJSON *q = p ? cJSON_GetObjectItem(p, "question") : NULL, *r = p ? cJSON_GetObjectItem(p, "reveal") : NULL;
     if (cJSON_IsString(q) && q->valuestring) snprintf(question, size, "%s", q->valuestring);
-    *reveal_now = ball_reveal_on_launch(true, cJSON_IsString(r) ? r->valuestring : NULL);
+    *reveal_now = ball_reveal_on_launch(true, launch.intent, cJSON_IsString(r) ? r->valuestring : NULL);
     cJSON_Delete(p);
 }
 
