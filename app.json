@@ -1,7 +1,7 @@
 {
   "slug": "mystic-ball",
   "kind": "extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": {
     "zh": "答案球",
     "en": "Mystic Ball"
@@ -88,6 +88,13 @@
         "why": {
           "zh": "离开时把这次问了几次、最后一个答案告诉伙伴，伙伴会念出来",
           "en": "When you leave, tells your companion how many times you asked and the last answer, which it reads out"
+        }
+      },
+      {
+        "data": "text",
+        "why": {
+          "zh": "带着问题打开时，离开时把你问的那句话原文放进给伙伴的结果里，伙伴会念出来",
+          "en": "When opened with a question, the exact question is included in the result your companion reads out when you leave"
         }
       }
     ]
