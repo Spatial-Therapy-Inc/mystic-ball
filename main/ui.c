@@ -743,8 +743,9 @@ static void step(float dt, int64_t now) {
         if (s_ball.state == BALL_IDLE) s_last_input = now;
         s_prev_state = s_ball.state;
     }
-    // 亮屏：摇着到浮出时一直亮（审核 F-07），平时照共享的息屏时间走
-    const bool keep = ball_keep_screen_on(&s_ball);
+    // 亮屏：摇着到浮出时一直亮（审核 F-07），平时照共享的息屏时间走；离开时（s_leaving）一定是关的，
+    // 离开那一刻球任务正好在算这一步也不会又把它开起来
+    const bool keep = !s_leaving && ball_keep_screen_on(&s_ball);
     if (keep != s_keep_on) s_keep_on = keep, yk_app_keep_screen_on(keep);
     const int off_s = yk_app_screen_off_s();
     if (s_ball.state == BALL_IDLE && off_s > 0 && now - s_last_input > (int64_t)off_s * 1000000)
@@ -952,6 +953,8 @@ void ui_leave(int *asks, int *last) {
     s_leaving = true;
     sound_silence();
     yk_haptic_stop();
+    // 摇着、静着、浮出、问题显示时开着的常亮，离开时要关掉（审核 F-07：亮屏在结束、出错、离开时都关）
+    if (s_keep_on) s_keep_on = false, yk_app_keep_screen_on(false);
     if (s_direct) go_lvgl();
     *asks = s_ball.asks, *last = s_ball.last;
 }
